@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom/client';
 import { initializeApp, getApps } from 'firebase/app';
-import { getFirestore, collection, addDoc, getDocs, doc, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { getFirestore, collection, doc, setDoc, getDocs, deleteDoc, onSnapshot } from 'firebase/firestore';
 
 const secureHash = async (username, password) => {
   const msgBuffer = new TextEncoder().encode(username.toLowerCase().trim() + password);
@@ -14,6 +14,20 @@ const getEnv = (key) => {
   const p = typeof process !== 'undefined' && process.env ? process.env : {};
   const m = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
   return p[`REACT_APP_${key}`] || m[`VITE_${key}`] || p[key] || m[key] || '';
+};
+
+const safeSetStorage = (key, value) => {
+  try {
+    localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+  } catch (e) {
+    console.warn('Storage quota exceeded or unavailable', e);
+  }
+};
+
+const getRecordTimestamp = (item) => {
+  if (item.createdAt) return Number(item.createdAt);
+  const parsed = parseInt(String(item.id || '').split('_')[0], 10);
+  return Number.isNaN(parsed) ? 0 : parsed;
 };
 
 const CONFIG = {
@@ -54,7 +68,7 @@ const calculateScore = (auto, teleop, climb) => {
   return (Number(auto) * 2) + Number(teleop) + (climb ? 5 : 0);
 };
 
-const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.7) => {
+const compressImage = (file, maxWidth = 640, maxHeight = 640, quality = 0.6) => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.readAsDataURL(file);
@@ -92,25 +106,25 @@ const Counter = ({ label, value, onUpdate }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
     <span style={{ fontSize: '14px', fontWeight: '600' }}>{label}</span>
     <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-      <button 
-        type="button" 
-        onClick={() => onUpdate(Math.max(0, (parseInt(value, 10) || 0) - 1))} 
+      <button
+        type="button"
+        onClick={() => onUpdate(Math.max(0, (parseInt(value, 10) || 0) - 1))}
         style={{ width: '40px', height: '40px', borderRadius: '10px', border: `1px solid ${theme.border}`, backgroundColor: '#1E293B', color: 'white', fontWeight: 'bold', cursor: 'pointer' }}
       >
         -
       </button>
-      <input 
-        type="number" 
-        value={value} 
+      <input
+        type="number"
+        value={value}
         onChange={(e) => {
           const val = e.target.value;
           onUpdate(val === '' ? '' : Math.max(0, parseInt(val, 10) || 0));
-        }} 
-        style={{ width: '45px', backgroundColor: 'transparent', border: 'none', color: 'white', textAlign: 'center', fontSize: '18px', fontWeight: '800', outline: 'none' }} 
+        }}
+        style={{ width: '45px', backgroundColor: 'transparent', border: 'none', color: 'white', textAlign: 'center', fontSize: '18px', fontWeight: '800', outline: 'none' }}
       />
-      <button 
-        type="button" 
-        onClick={() => onUpdate((parseInt(value, 10) || 0) + 1)} 
+      <button
+        type="button"
+        onClick={() => onUpdate((parseInt(value, 10) || 0) + 1)}
         style={{ width: '40px', height: '40px', borderRadius: '10px', border: 'none', backgroundColor: theme.green, color: '#000', fontWeight: 'bold', cursor: 'pointer' }}
       >
         +
@@ -125,9 +139,9 @@ const HuskyScout = () => {
   const [currentUser, setCurrentUser] = useState(null);
   const [view, setView] = useState('menu');
   const [events, setEvents] = useState([]);
-  
+
   const [selectedEvent, setSelectedEvent] = useState('');
-  const [debouncedEvent, setDebouncedEvent] = useState(''); 
+  const [debouncedEvent, setDebouncedEvent] = useState('');
 
   const [matches, setMatches] = useState([]);
   const [oprs, setOprs] = useState({});
@@ -139,10 +153,15 @@ const HuskyScout = () => {
 
   const [manualEventMode, setManualEventMode] = useState(false);
   const [showDefaultStats, setShowDefaultStats] = useState(false);
+  const [stationSlot, setStationSlot] = useState(() => localStorage.getItem('husky_scout_station') || 'manual');
+  const [manualPitTeam, setManualPitTeam] = useState(false);
+
+  const [editingRecord, setEditingRecord] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const [aiStrategy, setAiStrategy] = useState('balanced');
   const [ourInfo, setOurInfo] = useState('Swerve drive, 20bps drum shooter, slow intake, no climb');
-  
+
   const [aiSuggestions, setAiSuggestions] = useState('');
   const [aiRecommendedOrder, setAiRecommendedOrder] = useState([]);
   const [aiRecommendedCategories, setAiRecommendedCategories] = useState({});
@@ -157,7 +176,7 @@ const HuskyScout = () => {
   const [expandedTeam, setExpandedTeam] = useState(null);
 
   const emptyMatch = { match: '', team: '', autoPieces: 0, teleopPieces: 0, climb: false, defenseQuality: 0, defenseFouls: 0, notes: '' };
-  const emptyPit = { team: '', drivetrain: 'Swerve', mechanism: 'No Shooter', notes: '', photos: [] };
+  const emptyPit = { team: '', drivetrain: 'Swerve', mechanism: 'None', notes: '', photos: [] };
   const [matchData, setMatchData] = useState({ ...emptyMatch });
   const [pitData, setPitData] = useState({ ...emptyPit });
 
@@ -177,16 +196,15 @@ const HuskyScout = () => {
   const appMode = useMemo(() => {
     if (manualEventMode) return 'active';
     if (!activeEventDetails || !activeEventDetails.start_date || !activeEventDetails.end_date) return 'test';
-    if (todayStr > activeEventDetails.end_date) return 'active'; // Allow viewing past events
+    if (todayStr > activeEventDetails.end_date) return 'active';
 
     const daysToStart = getDaysDifference(activeEventDetails.start_date, todayStr);
-    
+
     if (todayStr >= activeEventDetails.start_date && todayStr <= activeEventDetails.end_date) return 'active';
     else if (daysToStart > 0 && daysToStart <= 7) return 'preevent';
-    return 'test'; // Far future events are test mode (data auto-deletes daily)
+    return 'test';
   }, [activeEventDetails, todayStr, manualEventMode]);
 
-  // Forces empty events strictly to "test_event" so they bucket cleanly
   const resolvedEvent = useMemo(() => {
     return String(selectedEvent || 'test_event').trim();
   }, [selectedEvent]);
@@ -209,20 +227,33 @@ const HuskyScout = () => {
     const savedUser = localStorage.getItem('husky_scout_current_user');
     if (savedUser) setCurrentUser(savedUser);
     try {
+      const savedHistory = localStorage.getItem('husky_scout_history');
+      if (savedHistory) {
+        const parsed = JSON.parse(savedHistory);
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter(item => !(item.isTest && item.dateString && item.dateString !== todayStr));
+          setHistory(valid);
+          if (valid.length !== parsed.length) safeSetStorage('husky_scout_history', valid);
+        }
+      }
       const savedCats = localStorage.getItem('husky_scout_categories');
       if (savedCats) setTeamCategories(JSON.parse(savedCats));
       const savedOrders = localStorage.getItem('husky_scout_orders');
       if (savedOrders) setCustomOrders(JSON.parse(savedOrders));
     } catch (e) {}
-  }, []);
+  }, [todayStr]);
 
   useEffect(() => {
-    if (Object.keys(teamCategories).length > 0) localStorage.setItem('husky_scout_categories', JSON.stringify(teamCategories));
+    if (Object.keys(teamCategories).length > 0) safeSetStorage('husky_scout_categories', teamCategories);
   }, [teamCategories]);
 
   useEffect(() => {
-    if (Object.keys(customOrders).length > 0) localStorage.setItem('husky_scout_orders', JSON.stringify(customOrders));
+    if (Object.keys(customOrders).length > 0) safeSetStorage('husky_scout_orders', customOrders);
   }, [customOrders]);
+
+  useEffect(() => {
+    safeSetStorage('husky_scout_station', stationSlot);
+  }, [stationSlot]);
 
   useEffect(() => {
     const initFirebase = async () => {
@@ -239,7 +270,7 @@ const HuskyScout = () => {
             const remoteConfig = await res.json();
             if (remoteConfig.apiKey) {
               config = remoteConfig;
-              localStorage.setItem('husky_scout_firebase_config', JSON.stringify(remoteConfig));
+              safeSetStorage('husky_scout_firebase_config', remoteConfig);
             }
           }
         } catch (e) {}
@@ -256,7 +287,6 @@ const HuskyScout = () => {
     initFirebase();
   }, [isOnline]);
 
-  // 1. REAL-TIME EVENT PICKLIST LISTENER (For Drag & Drop syncing across devices)
   useEffect(() => {
     if (!db || !resolvedEvent) return;
     const unsub = onSnapshot(doc(db, 'event_picklists', resolvedEvent), (docSnap) => {
@@ -278,64 +308,62 @@ const HuskyScout = () => {
         updatedAt: Date.now()
       }, { merge: true });
     } catch (e) {
-      console.error("Error syncing picklist", e);
+      console.error('Error syncing picklist', e);
     }
   };
 
-  // 2. REAL-TIME SCOUTING DATA LISTENER (For live stat updates without refreshing)
   useEffect(() => {
     if (!db) return;
     const q = collection(db, 'scouting_data');
     const unsub = onSnapshot(q, (snapshot) => {
       const remoteData = [];
       snapshot.forEach(docSnap => {
-        remoteData.push({ ...docSnap.data(), firestoreId: docSnap.id, synced: true });
+        const docData = docSnap.data();
+        remoteData.push({ ...docData, id: docData.id || docSnap.id, firestoreId: docSnap.id, synced: true });
       });
 
       setHistory(prevLocalHistory => {
         const unsyncedLocal = prevLocalHistory.filter(item => !item.synced);
         const mergedMap = new Map();
-        
-        // Populate remote
+
         remoteData.forEach(item => mergedMap.set(String(item.id), item));
-        // Unsynced overrides/appends
         unsyncedLocal.forEach(item => mergedMap.set(String(item.id), item));
 
-        const mergedList = Array.from(mergedMap.values()).sort((a, b) => (a.id || 0) - (b.id || 0));
-        localStorage.setItem('husky_scout_history', JSON.stringify(mergedList));
+        const mergedList = Array.from(mergedMap.values()).sort((a, b) => getRecordTimestamp(a) - getRecordTimestamp(b));
+        safeSetStorage('husky_scout_history', mergedList);
         return mergedList;
       });
     }, (error) => {
-      console.warn("Real-time scouting listener permission denied. Check Rules.", error);
+      console.warn('Real-time scouting listener permission denied. Check Rules.', error);
     });
 
     return () => unsub();
   }, [db]);
 
-  // 3. BACKGROUND OFFLINE-TO-ONLINE SYNCER & TEST DATA DELETION
   const pushUnsyncedDataAndClearTest = async () => {
     if (!db || !isOnline) return;
     let localData = [];
     try { localData = JSON.parse(localStorage.getItem('husky_scout_history') || '[]'); } catch (e) {}
-    
-    // Purge local test data from yesterday
+
+    const originalLength = localData.length;
     localData = localData.filter(item => !(item.isTest && item.dateString && item.dateString !== todayStr));
+    const removedExpiredTest = localData.length !== originalLength;
 
     const unsynced = localData.filter(item => !item.synced);
-    let updatedLocalData = [...localData];
+    const updatedLocalData = [...localData];
     let pushedAny = false;
 
-    // Push pending documents
     for (const item of unsynced) {
       try {
         const { synced, firestoreId, ...toUpload } = item;
-        await addDoc(collection(db, 'scouting_data'), toUpload);
+        const docId = firestoreId || String(item.id);
+        await setDoc(doc(db, 'scouting_data', docId), toUpload);
         item.synced = true;
+        item.firestoreId = docId;
         pushedAny = true;
       } catch (e) { break; }
     }
-    
-    // Remote Cleanup: Automatically delete expired test data from Firebase
+
     try {
       const querySnapshot = await getDocs(collection(db, 'scouting_data'));
       for (const docSnap of querySnapshot.docs) {
@@ -345,9 +373,9 @@ const HuskyScout = () => {
         }
       }
     } catch (e) {}
-    
-    if (pushedAny || localData.length !== updatedLocalData.length) {
-      localStorage.setItem('husky_scout_history', JSON.stringify(updatedLocalData));
+
+    if (pushedAny || removedExpiredTest) {
+      safeSetStorage('husky_scout_history', updatedLocalData);
       setHistory(updatedLocalData);
     }
   };
@@ -356,22 +384,19 @@ const HuskyScout = () => {
     pushUnsyncedDataAndClearTest();
   }, [db, isOnline, todayStr]);
 
-  // AUTOMATICALLY PICK EVENT (ONLY IF ACTIVE)
   useEffect(() => {
     if (!currentUser) return;
     const fetchTBA = async () => {
       const todayStrLocal = getLocalDateString();
-      
+
       const setAppropriateDefaultEvent = (eventsList) => {
         setSelectedEvent(current => {
-          if (current) return current; // Keep manual override if present
+          if (current) return current;
           const activeOrFuture = eventsList.find(ev => {
             if (!ev.start_date || !ev.end_date) return false;
             const daysToStart = getDaysDifference(ev.start_date, todayStrLocal);
-            // ONLY auto-select if it is happening now or strictly within 7 days
             return (todayStrLocal >= ev.start_date && todayStrLocal <= ev.end_date) || (daysToStart > 0 && daysToStart <= 7);
           });
-          // Return the key, or empty string (which forces 'test_event' fallback)
           return activeOrFuture ? activeOrFuture.key : '';
         });
       };
@@ -393,7 +418,7 @@ const HuskyScout = () => {
           const data = await res.json();
           const filtered = data.filter(ev => ev.year >= CONFIG.YEAR);
           setEvents(filtered);
-          localStorage.setItem('husky_scout_events', JSON.stringify(filtered));
+          safeSetStorage('husky_scout_events', filtered);
           if (filtered.length > 0) setAppropriateDefaultEvent(filtered);
         }
       } catch (e) { console.error(e); }
@@ -424,9 +449,9 @@ const HuskyScout = () => {
             if (Array.isArray(data)) {
               const qmMatches = data.filter(m => m.comp_level === 'qm').sort((a, b) => a.match_number - b.match_number);
               setMatches(qmMatches);
-              localStorage.setItem(`husky_scout_matches_${debouncedEvent}`, JSON.stringify(qmMatches));
+              safeSetStorage(`husky_scout_matches_${debouncedEvent}`, qmMatches);
             }
-          } catch(e) {}
+          } catch (e) {}
         } else {
           if (cachedMatches.length === 0) setMatches([]);
         }
@@ -440,13 +465,9 @@ const HuskyScout = () => {
   useEffect(() => {
     if (!debouncedEvent) return;
     const fetchOprs = async () => {
-      let cachedOprs = {};
       try {
         const cached = localStorage.getItem(`husky_scout_oprs_${debouncedEvent}`);
-        if (cached) {
-          cachedOprs = JSON.parse(cached);
-          setOprs(cachedOprs);
-        }
+        if (cached) setOprs(JSON.parse(cached));
       } catch (e) {}
 
       if (!isOnline) return;
@@ -461,9 +482,9 @@ const HuskyScout = () => {
               const normalized = {};
               Object.keys(data.oprs).forEach(k => normalized[String(k.replace(/^frc/, '')).trim()] = parseFloat(data.oprs[k].toFixed(1)));
               setOprs(normalized);
-              localStorage.setItem(`husky_scout_oprs_${debouncedEvent}`, JSON.stringify(normalized));
+              safeSetStorage(`husky_scout_oprs_${debouncedEvent}`, normalized);
             }
-          } catch(e) {}
+          } catch (e) {}
         }
       } catch (e) {}
     };
@@ -473,13 +494,9 @@ const HuskyScout = () => {
   useEffect(() => {
     if (!debouncedEvent) return;
     const fetchRankings = async () => {
-      let cachedRankings = [];
       try {
         const cached = localStorage.getItem(`husky_scout_rankings_${debouncedEvent}`);
-        if (cached) {
-          cachedRankings = JSON.parse(cached);
-          setRankings(cachedRankings);
-        }
+        if (cached) setRankings(JSON.parse(cached));
       } catch (e) {}
 
       if (!isOnline) return;
@@ -489,12 +506,12 @@ const HuskyScout = () => {
         if (res.ok) {
           const text = await res.text();
           try {
-             const data = JSON.parse(text);
-             if (Array.isArray(data)) {
-               setRankings(data);
-               localStorage.setItem(`husky_scout_rankings_${debouncedEvent}`, JSON.stringify(data));
-             }
-          } catch(e) {}
+            const data = JSON.parse(text);
+            if (Array.isArray(data)) {
+              setRankings(data);
+              safeSetStorage(`husky_scout_rankings_${debouncedEvent}`, data);
+            }
+          } catch (e) {}
         }
       } catch (e) {}
     };
@@ -503,23 +520,54 @@ const HuskyScout = () => {
 
   const teamsInMatch = useMemo(() => {
     const foundMatch = matches.find(m => String(m.match_number) === String(matchData.match));
-    return foundMatch 
+    return foundMatch
       ? [
-          ...foundMatch.alliances.red.teams.map(t => ({ team: String(t.replace(/^frc/, '')).trim(), alliance: 'red' })),
-          ...foundMatch.alliances.blue.teams.map(t => ({ team: String(t.replace(/^frc/, '')).trim(), alliance: 'blue' }))
+          ...foundMatch.alliances.red.teams.map((t, idx) => ({ team: String(t.replace(/^frc/, '')).trim(), alliance: 'red', slot: `red-${idx}`, label: `Red ${idx + 1}` })),
+          ...foundMatch.alliances.blue.teams.map((t, idx) => ({ team: String(t.replace(/^frc/, '')).trim(), alliance: 'blue', slot: `blue-${idx}`, label: `Blue ${idx + 1}` }))
         ]
       : [];
   }, [matches, matchData.match]);
 
   useEffect(() => {
+    if (editingRecord) return;
     if (teamsInMatch.length > 0) {
+      if (stationSlot !== 'manual') {
+        const assigned = teamsInMatch.find(t => t.slot === stationSlot);
+        if (assigned) {
+          setMatchData(prev => prev.team === assigned.team ? prev : { ...prev, team: assigned.team });
+          return;
+        }
+      }
       const matchTeams = teamsInMatch.map(t => t.team);
       setMatchData(prev => {
         if (!matchTeams.includes(prev.team)) return { ...prev, team: matchTeams[0] };
         return prev;
       });
     }
-  }, [teamsInMatch]);
+  }, [teamsInMatch, stationSlot, editingRecord]);
+
+  const eventTeams = useMemo(() => {
+    const set = new Set();
+    matches.forEach(m => {
+      if (m.alliances?.red?.teams) m.alliances.red.teams.forEach(t => set.add(String(t.replace(/^frc/, '')).trim()));
+      if (m.alliances?.blue?.teams) m.alliances.blue.teams.forEach(t => set.add(String(t.replace(/^frc/, '')).trim()));
+    });
+    rankings.forEach(r => {
+      if (r.team_key) set.add(String(r.team_key).replace(/^frc/, '').trim());
+    });
+    Object.keys(oprs).forEach(t => set.add(String(t).trim()));
+    return Array.from(set).filter(Boolean).sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+  }, [matches, rankings, oprs]);
+
+  const pitScoutedTeams = useMemo(() => {
+    const set = new Set();
+    history.forEach(h => {
+      if (h.type === 'pit' && h.event === resolvedEvent && h.data?.team) {
+        set.add(String(h.data.team).trim());
+      }
+    });
+    return set;
+  }, [history, resolvedEvent]);
 
   const ourMatches = useMemo(() => {
     return matches.filter(m => {
@@ -547,12 +595,11 @@ const HuskyScout = () => {
     history.forEach(h => {
       if (h.event === resolvedEvent && h.data?.team) uniqueTeams.add(String(h.data.team).trim());
     });
-    
-    // Ensure teams that are uniquely in a remote picklist order aren't skipped
+
     if (customOrders[resolvedEvent]) {
       customOrders[resolvedEvent].forEach(t => uniqueTeams.add(String(t).trim()));
     }
-    
+
     const allTeams = Array.from(uniqueTeams);
 
     const teamsWithStats = allTeams.map(t => {
@@ -586,23 +633,27 @@ const HuskyScout = () => {
     const updated = [...picklist];
     const [movedItem] = updated.splice(index, 1);
     updated.splice(newIndex, 0, movedItem);
-    
+
     const newOrder = updated.map(t => String(t.team).trim());
     setCustomOrders(prev => ({ ...prev, [resolvedEvent]: newOrder }));
     await updateFirebasePicklist(newOrder, teamCategories[resolvedEvent] || {});
   };
 
   const toggleCategory = (team, cat) => {
-    setTeamCategories(prev => {
-      const eventCats = prev[resolvedEvent] || {};
-      const newCat = eventCats[team] === cat ? null : cat;
-      const updatedCats = { ...eventCats, [team]: newCat };
-      
-      const currentOrder = customOrders[resolvedEvent] || picklist.map(t => String(t.team).trim());
-      updateFirebasePicklist(currentOrder, updatedCats);
-      
-      return { ...prev, [resolvedEvent]: updatedCats };
-    });
+    if (previewAiOrder) {
+      const currentVal = aiRecommendedCategories[team] ?? (teamCategories[resolvedEvent] || {})[team];
+      const nextVal = currentVal === cat ? null : cat;
+      setAiRecommendedCategories(prev => ({ ...prev, [team]: nextVal }));
+      return;
+    }
+
+    const eventCats = teamCategories[resolvedEvent] || {};
+    const newCat = eventCats[team] === cat ? null : cat;
+    const updatedCats = { ...eventCats, [team]: newCat };
+
+    setTeamCategories(prev => ({ ...prev, [resolvedEvent]: updatedCats }));
+    const currentOrder = customOrders[resolvedEvent] || picklist.map(t => String(t.team).trim());
+    updateFirebasePicklist(currentOrder, updatedCats);
   };
 
   const runRemoteAiAnalysis = async () => {
@@ -629,11 +680,11 @@ const HuskyScout = () => {
         const matchNotes = matchRecords.map(h => h.data.notes).filter(Boolean).join(' | ');
         const drivetrains = Array.from(new Set(pitRecords.map(h => h.data.drivetrain).filter(Boolean))).join(', ') || 'Unknown';
         const mechanisms = Array.from(new Set(pitRecords.map(h => h.data.mechanism).filter(Boolean))).join(', ') || 'Unknown';
-        
+
         return `Rank #${index + 1} - Team ${item.team}: Offense: ${item.avgOff}, Defense: ${item.avgDef}, Hybrid: ${item.hybrid} | Pits: [${drivetrains}, ${mechanisms}] | Notes: ${pitNotes} | ${matchNotes}`;
       }).join('\n');
 
-      const rankingsSummary = rankings && rankings.length > 0 
+      const rankingsSummary = rankings && rankings.length > 0
         ? rankings.map(r => `Rank ${r.rank}: Team ${String(r.team_key).replace('frc', '')} (W-L-T: ${r.record.wins}-${r.record.losses}-${r.record.ties})`).join('\n')
         : '';
 
@@ -656,27 +707,31 @@ const HuskyScout = () => {
         throw new Error(`Failed to trigger AI job: ${errText}`);
       }
 
+      let isFinished = false;
       let timeoutId;
-      const unsubscribe = onSnapshot(jobRef, 
+
+      const unsubscribe = onSnapshot(jobRef,
         (docSnap) => {
           if (docSnap.exists()) {
             const data = docSnap.data();
             if (data.error) {
+              isFinished = true;
               clearTimeout(timeoutId);
               unsubscribe();
               setAiError(data.error);
               setLoadingAi(false);
             } else if (data.report || data.recommended_order) {
+              isFinished = true;
               clearTimeout(timeoutId);
               unsubscribe();
 
               setAiSuggestions(data.report || 'No analysis report returned.');
-              
+
               const parsedPendingCats = {};
               (data.first_picks || []).forEach(t => parsedPendingCats[String(t).trim()] = 'first');
               (data.second_picks || []).forEach(t => parsedPendingCats[String(t).trim()] = 'second');
               (data.do_not_pick || []).forEach(t => parsedPendingCats[String(t).trim()] = 'dnp');
-              
+
               setAiRecommendedCategories(parsedPendingCats);
 
               if (Array.isArray(data.recommended_order)) {
@@ -687,8 +742,9 @@ const HuskyScout = () => {
               setLoadingAi(false);
             }
           }
-        }, 
-        (err) => {
+        },
+        () => {
+          isFinished = true;
           clearTimeout(timeoutId);
           setAiError('Permission denied reading AI results. Check Firebase Rules.');
           setLoadingAi(false);
@@ -696,8 +752,8 @@ const HuskyScout = () => {
       );
 
       timeoutId = setTimeout(() => {
-        unsubscribe();
-        if (loadingAi) {
+        if (!isFinished) {
+          unsubscribe();
           setLoadingAi(false);
           setAiError('AI request timed out waiting for Firebase response.');
         }
@@ -720,11 +776,11 @@ const HuskyScout = () => {
     if (!isOnline) {
       if (localStorage.getItem(localKey) === localHash) {
         setCurrentUser(loginName);
-        localStorage.setItem('husky_scout_current_user', loginName);
+        safeSetStorage('husky_scout_current_user', loginName);
       } else setLoginError('Incorrect password');
       return;
     }
-    
+
     try {
       const res = await fetch('/.netlify/functions/verify-password', {
         method: 'POST',
@@ -734,8 +790,8 @@ const HuskyScout = () => {
       const result = await res.json();
       if (res.ok && result.success) {
         setCurrentUser(loginName);
-        localStorage.setItem('husky_scout_current_user', loginName);
-        localStorage.setItem(localKey, localHash);
+        safeSetStorage('husky_scout_current_user', loginName);
+        safeSetStorage(localKey, localHash);
       } else setLoginError(result.error || 'Incorrect password');
     } catch (err) { setLoginError('Error verifying password'); }
   };
@@ -749,17 +805,17 @@ const HuskyScout = () => {
   const handlePhotoUpload = async (e) => {
     const files = Array.from(e.target.files).slice(0, 3 - (pitData.photos || []).length);
     const compressedPhotos = [];
-    
+
     for (const file of files) {
       if (!file.type.startsWith('image/')) continue;
       try {
-        const compressedBase64 = await compressImage(file, 800, 800, 0.7);
+        const compressedBase64 = await compressImage(file, 640, 640, 0.6);
         compressedPhotos.push(compressedBase64);
       } catch (err) {
         console.warn('Image compression failed', err);
       }
     }
-    
+
     if (compressedPhotos.length > 0) {
       setPitData(prev => ({ ...prev, photos: [...(prev.photos || []), ...compressedPhotos].slice(0, 3) }));
     }
@@ -770,30 +826,109 @@ const HuskyScout = () => {
   };
 
   const saveToHistory = async (type, data) => {
-    const record = { 
-      id: Date.now(), type, scouter: currentUser, 
-      event: resolvedEvent, 
-      data: { ...data, team: String(data.team).trim() }, 
+    const isEditing = Boolean(editingRecord);
+    const recordId = isEditing ? editingRecord.id : `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const record = {
+      id: recordId,
+      createdAt: isEditing ? getRecordTimestamp(editingRecord) : Date.now(),
+      type,
+      scouter: isEditing ? (editingRecord.scouter || currentUser) : currentUser,
+      event: isEditing ? (editingRecord.event || resolvedEvent) : resolvedEvent,
+      data: { ...data, team: String(data.team).trim() },
       timestamp: new Date().toLocaleTimeString(),
-      isTest: appMode === 'test', dateString: todayStr, synced: false
+      isTest: isEditing ? Boolean(editingRecord.isTest) : appMode === 'test',
+      dateString: isEditing ? (editingRecord.dateString || todayStr) : todayStr,
+      synced: false,
+      ...(isEditing && editingRecord.firestoreId ? { firestoreId: editingRecord.firestoreId } : {})
     };
 
-    const updated = [...history, record];
+    const updated = isEditing
+      ? history.map(h => String(h.id) === String(recordId) ? record : h)
+      : [...history, record];
+
     setHistory(updated);
-    localStorage.setItem('husky_scout_history', JSON.stringify(updated));
+    safeSetStorage('husky_scout_history', updated);
 
     if (db && isOnline) {
       try {
-        const { synced, ...toUpload } = record;
-        await addDoc(collection(db, 'scouting_data'), toUpload);
-        const syncedList = updated.map(item => item.id === record.id ? { ...item, synced: true } : item);
+        const { synced, firestoreId, ...toUpload } = record;
+        const docId = firestoreId || String(record.id);
+        await setDoc(doc(db, 'scouting_data', docId), toUpload);
+        const syncedList = updated.map(item => String(item.id) === String(record.id) ? { ...item, synced: true, firestoreId: docId } : item);
         setHistory(syncedList);
-        localStorage.setItem('husky_scout_history', JSON.stringify(syncedList));
+        safeSetStorage('husky_scout_history', syncedList);
       } catch (e) { console.error(e); }
     }
-    if (type === 'match') setMatchData({ ...emptyMatch, match: String((parseInt(data.match, 10) || 0) + 1) });
-    if (type === 'pit') setPitData({ ...emptyPit });
-    setView('menu');
+
+    if (isEditing) {
+      setEditingRecord(null);
+      setMatchData({ ...emptyMatch });
+      setPitData({ ...emptyPit });
+      setManualPitTeam(false);
+      setView('history');
+    } else {
+      if (type === 'match') setMatchData({ ...emptyMatch, match: String((parseInt(data.match, 10) || 0) + 1) });
+      if (type === 'pit') {
+        setPitData({ ...emptyPit });
+        setManualPitTeam(false);
+      }
+      setView('menu');
+    }
+  };
+
+  const deleteRecord = async (record) => {
+    const updated = history.filter(h => String(h.id) !== String(record.id));
+    setHistory(updated);
+    safeSetStorage('husky_scout_history', updated);
+    setConfirmDeleteId(null);
+
+    if (db && isOnline) {
+      try {
+        const docId = record.firestoreId || String(record.id);
+        await deleteDoc(doc(db, 'scouting_data', docId));
+      } catch (e) { console.error(e); }
+    }
+  };
+
+  const startEditRecord = (record) => {
+    setEditingRecord(record);
+    setConfirmDeleteId(null);
+    if (record.type === 'match') {
+      setMatchData({
+        match: record.data.match || '',
+        team: String(record.data.team || '').trim(),
+        autoPieces: record.data.autoPieces ?? 0,
+        teleopPieces: record.data.teleopPieces ?? 0,
+        climb: Boolean(record.data.climb),
+        defenseQuality: record.data.defenseQuality ?? 0,
+        defenseFouls: record.data.defenseFouls ?? 0,
+        notes: record.data.notes || ''
+      });
+      setView('match');
+    } else if (record.type === 'pit') {
+      const teamStr = String(record.data.team || '').trim();
+      setManualPitTeam(eventTeams.length > 0 && !eventTeams.includes(teamStr));
+      setPitData({
+        team: teamStr,
+        drivetrain: record.data.drivetrain || 'Swerve',
+        mechanism: record.data.mechanism || 'None',
+        notes: record.data.notes || '',
+        photos: Array.isArray(record.data.photos) ? record.data.photos : []
+      });
+      setView('pit');
+    }
+  };
+
+  const cancelForm = () => {
+    if (editingRecord) {
+      setEditingRecord(null);
+      setMatchData({ ...emptyMatch });
+      setPitData({ ...emptyPit });
+      setManualPitTeam(false);
+      setView('history');
+    } else {
+      setView('menu');
+    }
   };
 
   if (!currentUser) {
@@ -861,7 +996,7 @@ const HuskyScout = () => {
                   Manual
                 </label>
               </div>
-              
+
               {manualEventMode ? (
                 <input style={styles.input} placeholder="Event Code (e.g. 2026utwv)" value={selectedEvent} onChange={e => setSelectedEvent(e.target.value)} />
               ) : (
@@ -873,11 +1008,11 @@ const HuskyScout = () => {
                 {appMode === 'active' && <span style={{ color: theme.green }}>EVENT ACTIVE</span>}
               </div>
             </div>
-            
-            <button onClick={() => { if (appMode !== 'preevent') setView('match'); }} disabled={appMode === 'preevent'} style={{ ...styles.btn, backgroundColor: appMode === 'preevent' ? '#334155' : theme.green, color: appMode === 'preevent' ? theme.muted : '#052e16', cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer' }}>
+
+            <button onClick={() => { if (appMode !== 'preevent') { setEditingRecord(null); setView('match'); } }} disabled={appMode === 'preevent'} style={{ ...styles.btn, backgroundColor: appMode === 'preevent' ? '#334155' : theme.green, color: appMode === 'preevent' ? theme.muted : '#052e16', cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer' }}>
               {appMode === 'preevent' ? 'MATCH SCOUTING (LOCKED)' : 'MATCH SCOUTING'}
             </button>
-            <button onClick={() => setView('pit')} style={{ ...styles.btn, backgroundColor: '#3B82F6', color: 'white' }}>PIT SCOUTING</button>
+            <button onClick={() => { setEditingRecord(null); setManualPitTeam(false); setView('pit'); }} style={{ ...styles.btn, backgroundColor: '#3B82F6', color: 'white' }}>PIT SCOUTING</button>
             <button onClick={() => { if (appMode !== 'preevent') setView('picklist'); }} disabled={appMode === 'preevent'} style={{ ...styles.btn, backgroundColor: appMode === 'preevent' ? '#334155' : '#8B5CF6', color: appMode === 'preevent' ? theme.muted : 'white', cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer' }}>
               {appMode === 'preevent' ? 'ALLIANCE PICKLIST (LOCKED)' : 'ALLIANCE PICKLIST'}
             </button>
@@ -889,10 +1024,24 @@ const HuskyScout = () => {
         {view === 'match' && (
           <form onSubmit={e => { e.preventDefault(); saveToHistory('match', matchData); }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-              <button type="button" onClick={() => setView('menu')} style={{ background: 'none', border: 'none', color: theme.muted, cursor: 'pointer' }}>← Back</button>
-              <span style={{ fontWeight: 'bold', color: theme.green }}>MATCH SCOUTING</span>
+              <button type="button" onClick={cancelForm} style={{ background: 'none', border: 'none', color: theme.muted, cursor: 'pointer' }}>← {editingRecord ? 'Cancel Edit' : 'Back'}</button>
+              <span style={{ fontWeight: 'bold', color: theme.green }}>{editingRecord ? 'EDIT MATCH RECORD' : 'MATCH SCOUTING'}</span>
             </div>
             <div style={styles.card}>
+              {!editingRecord && (
+                <div style={{ marginBottom: '15px' }}>
+                  <label style={{ fontSize: '10px', color: theme.muted, display: 'block', marginBottom: '4px' }}>ASSIGNED STATION</label>
+                  <select style={styles.input} value={stationSlot} onChange={e => setStationSlot(e.target.value)}>
+                    <option value="manual">Manual Selection</option>
+                    <option value="red-0">Red 1</option>
+                    <option value="red-1">Red 2</option>
+                    <option value="red-2">Red 3</option>
+                    <option value="blue-0">Blue 1</option>
+                    <option value="blue-1">Blue 2</option>
+                    <option value="blue-2">Blue 3</option>
+                  </select>
+                </div>
+              )}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '15px' }}>
                 <div>
                   <label style={{ fontSize: '10px', color: theme.muted }}>MATCH #</label>
@@ -903,8 +1052,8 @@ const HuskyScout = () => {
                   {teamsInMatch.length > 0 ? (
                     <select style={styles.input} value={matchData.team} onChange={e => setMatchData({ ...matchData, team: String(e.target.value).trim() })} required>
                       <option value="" disabled>Select Team...</option>
-                      <optgroup label="Red Alliance" style={{ color: '#EF4444' }}>{teamsInMatch.filter(t => t.alliance === 'red').map(t => <option key={t.team} value={t.team} style={{ color: 'white' }}>{t.team}</option>)}</optgroup>
-                      <optgroup label="Blue Alliance" style={{ color: '#3B82F6' }}>{teamsInMatch.filter(t => t.alliance === 'blue').map(t => <option key={t.team} value={t.team} style={{ color: 'white' }}>{t.team}</option>)}</optgroup>
+                      <optgroup label="Red Alliance" style={{ color: '#EF4444' }}>{teamsInMatch.filter(t => t.alliance === 'red').map(t => <option key={t.team} value={t.team} style={{ color: 'white' }}>{t.label}: {t.team}</option>)}</optgroup>
+                      <optgroup label="Blue Alliance" style={{ color: '#3B82F6' }}>{teamsInMatch.filter(t => t.alliance === 'blue').map(t => <option key={t.team} value={t.team} style={{ color: 'white' }}>{t.label}: {t.team}</option>)}</optgroup>
                     </select>
                   ) : (
                     <input type="number" style={styles.input} placeholder="Type team #" value={matchData.team} onChange={e => setMatchData({ ...matchData, team: String(e.target.value).trim() })} required />
@@ -930,20 +1079,41 @@ const HuskyScout = () => {
               </div>
               <textarea style={{ ...styles.input, height: '60px', resize: 'none' }} placeholder="Match notes..." value={matchData.notes} onChange={e => setMatchData({ ...matchData, notes: e.target.value })} />
             </div>
-            <button type="submit" style={styles.btn}>SUBMIT</button>
+            <button type="submit" style={styles.btn}>{editingRecord ? 'SAVE CHANGES' : 'SUBMIT'}</button>
           </form>
         )}
 
         {view === 'pit' && (
           <form onSubmit={e => { e.preventDefault(); saveToHistory('pit', pitData); }}>
-             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-              <button type="button" onClick={() => setView('menu')} style={{ background: 'none', border: 'none', color: theme.muted, cursor: 'pointer' }}>← Back</button>
-              <span style={{ fontWeight: 'bold', color: '#3B82F6' }}>PIT SCOUTING</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
+              <button type="button" onClick={cancelForm} style={{ background: 'none', border: 'none', color: theme.muted, cursor: 'pointer' }}>← {editingRecord ? 'Cancel Edit' : 'Back'}</button>
+              <span style={{ fontWeight: 'bold', color: '#3B82F6' }}>{editingRecord ? 'EDIT PIT RECORD' : 'PIT SCOUTING'}</span>
             </div>
             <div style={styles.card}>
               <div style={{ marginBottom: '15px' }}>
-                <label style={{ fontSize: '10px', color: theme.muted }}>TEAM #</label>
-                <input type="number" style={styles.input} value={pitData.team} onChange={e => setPitData({ ...pitData, team: String(e.target.value).trim() })} required />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                  <label style={{ fontSize: '10px', color: theme.muted }}>
+                    TEAM # {eventTeams.length > 0 && `(${eventTeams.filter(t => pitScoutedTeams.has(t)).length}/${eventTeams.length} scouted)`}
+                  </label>
+                  {eventTeams.length > 0 && (
+                    <label style={{ fontSize: '10px', color: theme.muted, display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={manualPitTeam} onChange={e => { setManualPitTeam(e.target.checked); setPitData(prev => ({ ...prev, team: '' })); }} style={{ accentColor: '#3B82F6' }} />
+                      Manual #
+                    </label>
+                  )}
+                </div>
+                {eventTeams.length > 0 && !manualPitTeam ? (
+                  <select style={styles.input} value={pitData.team} onChange={e => setPitData({ ...pitData, team: String(e.target.value).trim() })} required>
+                    <option value="" disabled>Select Team...</option>
+                    {eventTeams.map(t => (
+                      <option key={t} value={t}>
+                        Team {t} {pitScoutedTeams.has(t) ? '✓ (Scouted)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input type="number" style={styles.input} placeholder="Type team #" value={pitData.team} onChange={e => setPitData({ ...pitData, team: String(e.target.value).trim() })} required />
+                )}
               </div>
               <div style={{ marginBottom: '15px' }}>
                 <label style={{ fontSize: '10px', color: theme.muted }}>DRIVETRAIN</label>
@@ -976,7 +1146,7 @@ const HuskyScout = () => {
               </div>
               <textarea style={{ ...styles.input, height: '80px', resize: 'none' }} placeholder="Specs, weight, auto capabilities..." value={pitData.notes} onChange={e => setPitData({ ...pitData, notes: e.target.value })} />
             </div>
-            <button type="submit" style={{ ...styles.btn, backgroundColor: '#3B82F6', color: 'white' }}>SUBMIT</button>
+            <button type="submit" style={{ ...styles.btn, backgroundColor: '#3B82F6', color: 'white' }}>{editingRecord ? 'SAVE CHANGES' : 'SUBMIT'}</button>
           </form>
         )}
 
@@ -997,13 +1167,13 @@ const HuskyScout = () => {
               <div style={{ ...styles.card, border: `1px solid #F59E0B`, padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <div><span style={{ fontSize: '13px', fontWeight: 'bold', color: '#F59E0B', display: 'block' }}>PREVIEWING SUGGESTED AI PICKS</span><span style={{ fontSize: '11px', color: theme.muted }}>Review recommendations below. Click Approve to save.</span></div>
                 <div style={{ display: 'flex', gap: '8px' }}>
-                  <button onClick={() => { 
+                  <button onClick={() => {
                     const newOrder = aiRecommendedOrder;
                     const newCats = { ...(teamCategories[resolvedEvent] || {}), ...aiRecommendedCategories };
-                    setCustomOrders(prev => ({ ...prev, [resolvedEvent]: newOrder })); 
-                    setTeamCategories(prev => ({ ...prev, [resolvedEvent]: newCats })); 
+                    setCustomOrders(prev => ({ ...prev, [resolvedEvent]: newOrder }));
+                    setTeamCategories(prev => ({ ...prev, [resolvedEvent]: newCats }));
                     updateFirebasePicklist(newOrder, newCats);
-                    setPreviewAiOrder(false); 
+                    setPreviewAiOrder(false);
                   }} style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>Approve</button>
                   <button onClick={() => { setPreviewAiOrder(false); setAiRecommendedOrder([]); setAiRecommendedCategories({}); }} style={{ padding: '8px 12px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: 'transparent', color: 'white', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>Discard</button>
                 </div>
@@ -1023,7 +1193,7 @@ const HuskyScout = () => {
                   const tbaRankData = rankings.find(r => String(r.team_key).replace('frc', '') === String(item.team));
                   const tbaRank = tbaRankData ? tbaRankData.rank : 'N/A';
                   const eventCats = teamCategories[resolvedEvent] || {};
-                  const myCat = previewAiOrder ? (aiRecommendedCategories[item.team] || eventCats[item.team]) : eventCats[item.team];
+                  const myCat = previewAiOrder ? (aiRecommendedCategories[item.team] !== undefined ? aiRecommendedCategories[item.team] : eventCats[item.team]) : eventCats[item.team];
 
                   let cardStyle = { ...styles.card, margin: 0, padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '4px' };
                   if (myCat === 'first') cardStyle.borderLeft = `5px solid ${theme.green}`;
@@ -1057,7 +1227,7 @@ const HuskyScout = () => {
                             <div style={{ marginBottom: '12px' }}>
                               <h4 style={{ margin: '0 0 6px 0', fontSize: '11px', color: '#3B82F6', fontWeight: '900' }}>PIT DATA</h4>
                               {pits.map(p => (
-                                <div key={p.id} style={{ fontSize: '12px', backgroundColor: '#0F172A', padding: '10px', borderRadius: '8px', border: `1px solid ${theme.border}` }}>
+                                <div key={p.id} style={{ fontSize: '12px', backgroundColor: '#0F172A', padding: '10px', borderRadius: '8px', border: `1px solid ${theme.border}`, marginBottom: '6px' }}>
                                   <div style={{ color: theme.muted, fontSize: '10px', marginBottom: '4px' }}>Scouted by: {p.scouter || 'Unknown'}</div>
                                   <div>Drivetrain: {p.data.drivetrain} | Mechanism: {p.data.mechanism}</div>
                                   {p.data.notes && <div style={{ fontStyle: 'italic', color: theme.muted, marginTop: '4px' }}>"{p.data.notes}"</div>}
@@ -1143,7 +1313,7 @@ const HuskyScout = () => {
 
         {view === 'history' && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '15px' }}><button onClick={() => setView('menu')} style={{ background: 'none', border: 'none', color: theme.muted, cursor: 'pointer' }}>← Back</button><span style={{ fontWeight: 'bold', color: theme.green }}>ARCHIVE</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '15px' }}><button onClick={() => { setConfirmDeleteId(null); setView('menu'); }} style={{ background: 'none', border: 'none', color: theme.muted, cursor: 'pointer' }}>← Back</button><span style={{ fontWeight: 'bold', color: theme.green }}>ARCHIVE</span></div>
             {scoutedEventsInHistory.length === 0 ? <div style={{ ...styles.card, textAlign: 'center', color: theme.muted }}>No records yet.</div> : scoutedEventsInHistory.map(eventKey => {
               const eventName = eventKey === 'test_event' ? 'TEST MODE' : (events.find(e => e.key === eventKey)?.name || eventKey.toUpperCase());
               const eventRecords = history.filter(h => h.event === eventKey);
@@ -1162,6 +1332,22 @@ const HuskyScout = () => {
                           <div style={{ marginTop: '6px', fontSize: '13px' }}>
                             <div>Drivetrain: {record.data.drivetrain} | Mechanism: {record.data.mechanism}</div>
                             {record.data.notes && <div style={{ color: theme.muted, marginTop: '4px', fontStyle: 'italic' }}>"{record.data.notes}"</div>}
+                            {record.data.photos && record.data.photos.length > 0 && (
+                              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                                {record.data.photos.map((pht, idx) => <img key={idx} src={pht} alt="pit-img" style={{ width: '50px', height: '50px', borderRadius: '6px', objectFit: 'cover', border: `1px solid ${theme.border}` }} />)}
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+                            <button type="button" onClick={() => startEditRecord(record)} style={{ padding: '5px 10px', borderRadius: '6px', border: `1px solid #3B82F6`, backgroundColor: 'transparent', color: '#3B82F6', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Edit</button>
+                            {confirmDeleteId === record.id ? (
+                              <>
+                                <button type="button" onClick={() => deleteRecord(record)} style={{ padding: '5px 10px', borderRadius: '6px', border: 'none', backgroundColor: theme.red, color: 'white', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Confirm Delete</button>
+                                <button type="button" onClick={() => setConfirmDeleteId(null)} style={{ padding: '5px 10px', borderRadius: '6px', border: `1px solid ${theme.border}`, backgroundColor: 'transparent', color: theme.muted, fontSize: '11px', cursor: 'pointer' }}>Cancel</button>
+                              </>
+                            ) : (
+                              <button type="button" onClick={() => setConfirmDeleteId(record.id)} style={{ padding: '5px 10px', borderRadius: '6px', border: `1px solid ${theme.red}`, backgroundColor: 'transparent', color: theme.red, fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Delete</button>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1179,6 +1365,17 @@ const HuskyScout = () => {
                             <div>Defense Quality: {record.data.defenseQuality} (Fouls: {record.data.defenseFouls})</div>
                             <div style={{ fontWeight: 'bold', color: theme.green, marginTop: '4px' }}>Est. Score: {calculateScore(record.data.autoPieces, record.data.teleopPieces, record.data.climb)} pts</div>
                             {record.data.notes && <div style={{ color: theme.muted, marginTop: '4px', fontStyle: 'italic' }}>"{record.data.notes}"</div>}
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+                            <button type="button" onClick={() => startEditRecord(record)} style={{ padding: '5px 10px', borderRadius: '6px', border: `1px solid ${theme.green}`, backgroundColor: 'transparent', color: theme.green, fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Edit</button>
+                            {confirmDeleteId === record.id ? (
+                              <>
+                                <button type="button" onClick={() => deleteRecord(record)} style={{ padding: '5px 10px', borderRadius: '6px', border: 'none', backgroundColor: theme.red, color: 'white', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Confirm Delete</button>
+                                <button type="button" onClick={() => setConfirmDeleteId(null)} style={{ padding: '5px 10px', borderRadius: '6px', border: `1px solid ${theme.border}`, backgroundColor: 'transparent', color: theme.muted, fontSize: '11px', cursor: 'pointer' }}>Cancel</button>
+                              </>
+                            ) : (
+                              <button type="button" onClick={() => setConfirmDeleteId(record.id)} style={{ padding: '5px 10px', borderRadius: '6px', border: `1px solid ${theme.red}`, backgroundColor: 'transparent', color: theme.red, fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Delete</button>
+                            )}
                           </div>
                         </div>
                       ))}
