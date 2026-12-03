@@ -1,8 +1,8 @@
-export const handler = async (event, context) => {
+export const handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
   }
-  
+
   try {
     if (!event.body) {
       return {
@@ -13,11 +13,15 @@ export const handler = async (event, context) => {
     }
 
     const body = JSON.parse(event.body);
-    const password = body.password ? String(body.password).trim() : "";
-    
-    let correctPassword = process.env.PROCESS_MASTER_PASSWORD;
-    
-    if (!correctPassword) {
+    const password = body.password ? String(body.password).trim() : '';
+    const username = body.username ? String(body.username).trim().toLowerCase() : '';
+
+    let masterPassword = process.env.PROCESS_MASTER_PASSWORD;
+    let scouterPassword = process.env.PROCESS_SCOUTER_PASSWORD;
+    const leadNamesRaw = process.env.LEAD_NAMES || process.env.VITE_LEAD_NAMES || process.env.REACT_APP_LEAD_NAMES || '';
+    const leadNames = leadNamesRaw.split(',').map(n => n.trim().toLowerCase()).filter(Boolean);
+
+    if (!masterPassword && !scouterPassword) {
       return {
         statusCode: 500,
         headers: { 'Content-Type': 'application/json' },
@@ -25,7 +29,8 @@ export const handler = async (event, context) => {
       };
     }
 
-    correctPassword = correctPassword.trim().replace(/^['"]|['"]$/g, '');
+    masterPassword = masterPassword ? masterPassword.trim().replace(/^['"]|['"]$/g, '') : '';
+    scouterPassword = scouterPassword ? scouterPassword.trim().replace(/^['"]|['"]$/g, '') : '';
 
     if (!password) {
       return {
@@ -35,19 +40,41 @@ export const handler = async (event, context) => {
       };
     }
 
-    if (password === correctPassword) {
+    if (masterPassword && password === masterPassword) {
+      if (leadNames.length === 0) {
+        return {
+          statusCode: 500,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ success: false, error: 'Server LEAD_NAMES configuration is missing.' })
+        };
+      }
+      if (!username || !leadNames.includes(username)) {
+        return {
+          statusCode: 401,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ success: false, error: 'Selected user is not on the Lead list' })
+        };
+      }
       return {
         statusCode: 200,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ success: true })
-      };
-    } else {
-      return {
-        statusCode: 401,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ success: false, error: 'Incorrect password' })
+        body: JSON.stringify({ success: true, role: 'lead' })
       };
     }
+
+    if (scouterPassword && password === scouterPassword) {
+      return {
+        statusCode: 200,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ success: true, role: 'scouter' })
+      };
+    }
+
+    return {
+      statusCode: 401,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ success: false, error: 'Incorrect password' })
+    };
   } catch (error) {
     return {
       statusCode: 500,
