@@ -900,6 +900,7 @@ const HuskyScout = () => {
   const picklist = useMemo(() => {
     if (!resolvedEvent) return [];
 
+    const ownTeam = String(CONFIG.TEAM_KEY).replace(/^frc/, '').trim();
     const uniqueTeams = new Set();
     matches.forEach(m => {
       getAllianceTeams(m, 'red').forEach(t => uniqueTeams.add(t));
@@ -913,6 +914,7 @@ const HuskyScout = () => {
       customOrders[resolvedEvent].forEach(t => uniqueTeams.add(String(t).trim()));
     }
 
+    uniqueTeams.delete(ownTeam);
     const allTeams = Array.from(uniqueTeams);
 
     const teamsWithStats = allTeams.map(t => {
