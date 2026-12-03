@@ -16,10 +16,12 @@ export const handler = async (event) => {
     const password = body.password ? String(body.password).trim() : '';
     const username = body.username ? String(body.username).trim().toLowerCase() : '';
 
-    let masterPassword = process.env.PROCESS_MASTER_PASSWORD;
-    let scouterPassword = process.env.PROCESS_SCOUTER_PASSWORD;
-    const leadNamesRaw = process.env.LEAD_NAMES || process.env.VITE_LEAD_NAMES || process.env.REACT_APP_LEAD_NAMES || '';
-    const leadNames = leadNamesRaw.split(',').map(n => n.trim().toLowerCase()).filter(Boolean);
+    const cleanEnv = (val) => (val ? String(val).trim().replace(/^['"]|['"]$/g, '') : '');
+
+    const masterPassword = cleanEnv(process.env.PROCESS_MASTER_PASSWORD);
+    const scouterPassword = cleanEnv(process.env.PROCESS_SCOUTER_PASSWORD);
+    const rawLeadNames = cleanEnv(process.env.LEAD_NAMES || process.env.VITE_LEAD_NAMES || process.env.REACT_APP_LEAD_NAMES);
+    const leadNames = rawLeadNames.split(',').map(n => n.trim().toLowerCase()).filter(Boolean);
 
     if (!masterPassword && !scouterPassword) {
       return {
@@ -29,9 +31,6 @@ export const handler = async (event) => {
       };
     }
 
-    masterPassword = masterPassword ? masterPassword.trim().replace(/^['"]|['"]$/g, '') : '';
-    scouterPassword = scouterPassword ? scouterPassword.trim().replace(/^['"]|['"]$/g, '') : '';
-
     if (!password) {
       return {
         statusCode: 400,
@@ -40,25 +39,20 @@ export const handler = async (event) => {
       };
     }
 
-    if (masterPassword && password === masterPassword) {
-      if (leadNames.length === 0) {
+    const isLeadUser = Boolean(username && leadNames.includes(username));
+
+    if (isLeadUser) {
+      if (masterPassword && password === masterPassword) {
         return {
-          statusCode: 500,
+          statusCode: 200,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ success: false, error: 'Server LEAD_NAMES configuration is missing.' })
-        };
-      }
-      if (!username || !leadNames.includes(username)) {
-        return {
-          statusCode: 401,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ success: false, error: 'Selected user is not on the Lead list' })
+          body: JSON.stringify({ success: true, role: 'lead' })
         };
       }
       return {
-        statusCode: 200,
+        statusCode: 401,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ success: true, role: 'lead' })
+        body: JSON.stringify({ success: false, error: 'Incorrect password' })
       };
     }
 

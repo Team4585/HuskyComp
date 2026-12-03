@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, doc, setDoc, getDocs, deleteDoc, onSnapshot } from 'firebase/firestore';
@@ -38,6 +38,12 @@ const getRecordTimestamp = (item) => {
 
 const isRecordApproved = (item) => {
   return item.approvalStatus === 'approved';
+};
+
+const getAllianceTeams = (match, alliance) => {
+  const obj = match?.alliances?.[alliance];
+  const raw = obj?.team_keys || obj?.teams || [];
+  return raw.map(t => String(t).replace(/^frc/, '').trim()).filter(Boolean);
 };
 
 const CONFIG = {
@@ -212,6 +218,8 @@ const HuskyScout = () => {
 
   const [expandedTeam, setExpandedTeam] = useState(null);
 
+  const settingsSyncTimerRef = useRef(null);
+
   const emptyMatch = { match: '', team: '', autoPieces: 0, teleopPieces: 0, climb: false, defenseQuality: 0, defenseFouls: 0, notes: '' };
   const emptyPit = { team: '', drivetrain: 'Swerve', mechanism: 'None', notes: '', photos: [] };
   const [matchData, setMatchData] = useState({ ...emptyMatch });
@@ -251,7 +259,7 @@ const HuskyScout = () => {
   }, [events, activeEventKey]);
 
   const appMode = useMemo(() => {
-    if (globalSettings.manualEventMode) return 'active';
+    if (globalSettings.manualEventMode) return String(globalSettings.manualEventKey || '').trim() ? 'active' : 'test';
     if (!activeEventDetails || !activeEventDetails.start_date || !activeEventDetails.end_date) return 'test';
     if (todayStr > activeEventDetails.end_date) return 'active';
 
@@ -260,7 +268,7 @@ const HuskyScout = () => {
     if (todayStr >= activeEventDetails.start_date && todayStr <= activeEventDetails.end_date) return 'active';
     else if (daysToStart > 0 && daysToStart <= 7) return 'preevent';
     return 'test';
-  }, [activeEventDetails, todayStr, globalSettings.manualEventMode]);
+  }, [activeEventDetails, todayStr, globalSettings.manualEventMode, globalSettings.manualEventKey]);
 
   const resolvedEvent = useMemo(() => {
     return String(activeEventKey || 'test_event').trim().toLowerCase();
@@ -399,28 +407,36 @@ const HuskyScout = () => {
     const unsub = onSnapshot(doc(db, 'app_settings', 'global'), (docSnap) => {
       if (docSnap.exists() && !docSnap.metadata.hasPendingWrites) {
         const data = docSnap.data();
-        setGlobalSettings({
+        const synced = {
           manualEventMode: Boolean(data.manualEventMode),
           manualEventKey: data.manualEventKey || ''
-        });
-        safeSetStorage('husky_scout_global_settings', {
-          manualEventMode: Boolean(data.manualEventMode),
-          manualEventKey: data.manualEventKey || ''
-        });
+        };
+        setGlobalSettings(synced);
+        safeSetStorage('husky_scout_global_settings', synced);
       }
     });
     return () => unsub();
   }, [db]);
 
-  const updateGlobalSettings = async (patch) => {
+  const updateGlobalSettings = (patch, immediate = false) => {
     if (!isLead) return;
     const next = { ...globalSettings, ...patch };
     setGlobalSettings(next);
     safeSetStorage('husky_scout_global_settings', next);
-    if (db && isOnline) {
-      try {
-        await setDoc(doc(db, 'app_settings', 'global'), { ...next, updatedAt: Date.now() }, { merge: true });
-      } catch (e) { console.error(e); }
+
+    if (settingsSyncTimerRef.current) clearTimeout(settingsSyncTimerRef.current);
+    const persistRemote = async () => {
+      if (db && isOnline) {
+        try {
+          await setDoc(doc(db, 'app_settings', 'global'), { ...next, updatedAt: Date.now() }, { merge: true });
+        } catch (e) { console.error(e); }
+      }
+    };
+
+    if (immediate) {
+      persistRemote();
+    } else {
+      settingsSyncTimerRef.current = setTimeout(persistRemote, 400);
     }
   };
 
@@ -577,11 +593,15 @@ const HuskyScout = () => {
       try {
         const res = await fetch('/.netlify/functions/get-events');
         if (res.ok) {
-          const data = await res.json();
-          const filtered = data.filter(ev => ev.year >= CONFIG.YEAR);
-          setEvents(filtered);
-          safeSetStorage('husky_scout_events', filtered);
-          if (filtered.length > 0) setAppropriateDefaultEvent(filtered);
+          const text = await res.text();
+          if (text.trim().startsWith('<')) return;
+          const data = JSON.parse(text);
+          if (Array.isArray(data)) {
+            const filtered = data.filter(ev => ev.year >= CONFIG.YEAR);
+            setEvents(filtered);
+            safeSetStorage('husky_scout_events', filtered);
+            if (filtered.length > 0) setAppropriateDefaultEvent(filtered);
+          }
         }
       } catch (e) { console.error(e); }
     };
@@ -613,6 +633,11 @@ const HuskyScout = () => {
         const res = await fetch(`/.netlify/functions/get-matches?event=${encodeURIComponent(cleanEvent)}`);
         const text = await res.text();
         if (cancelled) return;
+        if (text.trim().startsWith('<')) {
+          if (cachedMatches.length === 0) setMatches([]);
+          setTbaError('get-matches Netlify function returned HTML instead of JSON.');
+          return;
+        }
         if (res.ok) {
           const data = JSON.parse(text);
           if (Array.isArray(data)) {
@@ -661,7 +686,7 @@ const HuskyScout = () => {
         const res = await fetch(`/.netlify/functions/get-oprs?event=${encodeURIComponent(cleanEvent)}`);
         if (res.ok) {
           const text = await res.text();
-          if (cancelled) return;
+          if (cancelled || text.trim().startsWith('<')) return;
           const data = JSON.parse(text);
           if (data && data.oprs) {
             const normalized = {};
@@ -696,7 +721,7 @@ const HuskyScout = () => {
         const res = await fetch(`/.netlify/functions/get-rankings?event=${encodeURIComponent(cleanEvent)}`);
         if (res.ok) {
           const text = await res.text();
-          if (cancelled) return;
+          if (cancelled || text.trim().startsWith('<')) return;
           const data = JSON.parse(text);
           if (Array.isArray(data)) {
             setRankings(data);
@@ -715,13 +740,18 @@ const HuskyScout = () => {
 
   const teamsInMatch = useMemo(() => {
     const foundMatch = matches.find(m => String(m.match_number) === String(matchData.match));
-    return foundMatch
-      ? [
-          ...foundMatch.alliances.red.teams.map((t, idx) => ({ team: String(t.replace(/^frc/, '')).trim(), alliance: 'red', slot: `red-${idx}`, label: `Red ${idx + 1}` })),
-          ...foundMatch.alliances.blue.teams.map((t, idx) => ({ team: String(t.replace(/^frc/, '')).trim(), alliance: 'blue', slot: `blue-${idx}`, label: `Blue ${idx + 1}` }))
-        ]
-      : [];
+    if (!foundMatch) return [];
+    return [
+      ...getAllianceTeams(foundMatch, 'red').map((team, idx) => ({ team, alliance: 'red', slot: `red-${idx}`, label: `Red ${idx + 1}` })),
+      ...getAllianceTeams(foundMatch, 'blue').map((team, idx) => ({ team, alliance: 'blue', slot: `blue-${idx}`, label: `Blue ${idx + 1}` }))
+    ];
   }, [matches, matchData.match]);
+
+  useEffect(() => {
+    if (view === 'match' && !editingRecord && !matchData.match) {
+      setMatchData(prev => ({ ...prev, match: matches.length > 0 ? String(matches[0].match_number) : '1' }));
+    }
+  }, [view, editingRecord, matchData.match, matches]);
 
   useEffect(() => {
     if (editingRecord) return;
@@ -754,11 +784,12 @@ const HuskyScout = () => {
     matches.forEach(tbaMatch => {
       const num = tbaMatch.match_number;
       const slotMap = eventAssignments[String(num)] || {};
+      const redTeams = getAllianceTeams(tbaMatch, 'red');
+      const blueTeams = getAllianceTeams(tbaMatch, 'blue');
       STATION_SLOTS.forEach(s => {
         const assignee = slotMap[s.key];
         if (assignee && assignee.toLowerCase() === currentUser.toLowerCase()) {
-          const rawTeam = s.alliance === 'red' ? tbaMatch.alliances?.red?.teams?.[s.idx] : tbaMatch.alliances?.blue?.teams?.[s.idx];
-          const teamNum = rawTeam ? String(rawTeam.replace(/^frc/, '')).trim() : '';
+          const teamNum = s.alliance === 'red' ? (redTeams[s.idx] || '') : (blueTeams[s.idx] || '');
           const matchingRecord = history.find(h =>
             h.type === 'match' &&
             h.event === resolvedEvent &&
@@ -785,9 +816,10 @@ const HuskyScout = () => {
     return matches.map(tbaMatch => {
       const num = tbaMatch.match_number;
       const slotMap = eventAssignments[String(num)] || {};
+      const redTeams = getAllianceTeams(tbaMatch, 'red');
+      const blueTeams = getAllianceTeams(tbaMatch, 'blue');
       const slots = STATION_SLOTS.map(s => {
-        const rawTeam = s.alliance === 'red' ? tbaMatch.alliances?.red?.teams?.[s.idx] : tbaMatch.alliances?.blue?.teams?.[s.idx];
-        const teamNum = rawTeam ? String(rawTeam.replace(/^frc/, '')).trim() : '';
+        const teamNum = s.alliance === 'red' ? (redTeams[s.idx] || '') : (blueTeams[s.idx] || '');
         const approvedMatch = history.find(h =>
           h.type === 'match' &&
           h.event === resolvedEvent &&
@@ -850,10 +882,7 @@ const HuskyScout = () => {
 
   const ourMatches = useMemo(() => {
     return matches.filter(m => {
-      const red = m.alliances?.red?.teams || [];
-      const blue = m.alliances?.blue?.teams || [];
-      return red.some(t => String(t.replace(/^frc/, '')).trim() === '4585') ||
-             blue.some(t => String(t.replace(/^frc/, '')).trim() === '4585');
+      return getAllianceTeams(m, 'red').includes('4585') || getAllianceTeams(m, 'blue').includes('4585');
     });
   }, [matches]);
 
@@ -873,8 +902,8 @@ const HuskyScout = () => {
 
     const uniqueTeams = new Set();
     matches.forEach(m => {
-      if (m.alliances?.red?.teams) m.alliances.red.teams.forEach(t => uniqueTeams.add(String(t.replace(/^frc/, '')).trim()));
-      if (m.alliances?.blue?.teams) m.alliances.blue.teams.forEach(t => uniqueTeams.add(String(t.replace(/^frc/, '')).trim()));
+      getAllianceTeams(m, 'red').forEach(t => uniqueTeams.add(t));
+      getAllianceTeams(m, 'blue').forEach(t => uniqueTeams.add(t));
     });
     history.forEach(h => {
       if (h.event === resolvedEvent && h.data?.team && isRecordApproved(h)) uniqueTeams.add(String(h.data.team).trim());
@@ -1092,7 +1121,7 @@ const HuskyScout = () => {
         safeSetStorage('husky_scout_current_role', assignedRole);
         safeSetStorage(localKey, localHash);
         safeSetStorage(localRoleKey, assignedRole);
-      } else setLoginError(result.error || 'Incorrect password');
+      } else setLoginError('Incorrect password');
     } catch (err) { setLoginError('Error verifying password'); }
   };
 
@@ -1101,6 +1130,7 @@ const HuskyScout = () => {
     localStorage.removeItem('husky_scout_current_role');
     setCurrentUser(null);
     setUserRole('scouter');
+    setEditingRecord(null);
     setView('menu');
   };
 
@@ -1339,7 +1369,7 @@ const HuskyScout = () => {
               )}
             </div>
             <div>
-              <label style={{ fontSize: '10px', color: theme.muted, display: 'block', textAlign: 'left', marginBottom: '5px' }}>PASSWORD (SCOUTER OR LEAD)</label>
+              <label style={{ fontSize: '10px', color: theme.muted, display: 'block', textAlign: 'left', marginBottom: '5px' }}>PASSWORD</label>
               <input type="password" style={styles.input} value={loginPass} onChange={(e) => setLoginPass(e.target.value)} required />
             </div>
             {loginError && <span style={{ color: '#ef4444', fontSize: '12px', fontWeight: 'bold' }}>{loginError}</span>}
@@ -1358,20 +1388,21 @@ const HuskyScout = () => {
       <header style={{ textAlign: 'center', marginBottom: '20px' }}>
         <h1 style={{ fontSize: '24px', fontWeight: '900', margin: 0 }}>HUSKY<span style={{ color: theme.green }}>SCOUT</span></h1>
         <p style={{ margin: '5px 0 0 0', fontSize: '12px', color: theme.muted }}>
-          Active: {currentUser}{' '}
-          <span style={{
-            padding: '2px 6px',
-            borderRadius: '4px',
-            fontSize: '10px',
-            fontWeight: 'bold',
-            backgroundColor: isLead ? '#8B5CF6' : '#334155',
-            color: 'white',
-            marginLeft: '4px',
-            marginRight: '4px'
-          }}>
-            {isLead ? 'LEAD' : 'SCOUTER'}
-          </span>
-          | <span onClick={handleLogout} style={{ color: '#EF4444', cursor: 'pointer', textDecoration: 'underline' }}>Logout</span>
+          Active: {currentUser}
+          {isLead && (
+            <span style={{
+              padding: '2px 6px',
+              borderRadius: '4px',
+              fontSize: '10px',
+              fontWeight: 'bold',
+              backgroundColor: '#8B5CF6',
+              color: 'white',
+              marginLeft: '6px'
+            }}>
+              LEAD
+            </span>
+          )}
+          {' '}| <span onClick={handleLogout} style={{ color: '#EF4444', cursor: 'pointer', textDecoration: 'underline' }}>Logout</span>
         </p>
         <div style={{ marginTop: '8px', fontSize: '12px', fontWeight: 'bold', color: isOnline ? theme.green : '#F59E0B' }}>
           {isOnline ? 'ONLINE MODE' : 'OFFLINE MODE'}
@@ -1400,7 +1431,7 @@ const HuskyScout = () => {
                     <input
                       type="checkbox"
                       checked={globalSettings.manualEventMode}
-                      onChange={e => updateGlobalSettings({ manualEventMode: e.target.checked, manualEventKey: '' })}
+                      onChange={e => updateGlobalSettings({ manualEventMode: e.target.checked, manualEventKey: '' }, true)}
                       style={{ accentColor: theme.green }}
                     />
                     Manual
@@ -1409,28 +1440,12 @@ const HuskyScout = () => {
               </div>
 
               {isLead && globalSettings.manualEventMode ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {events.length > 0 && (
-                    <select
-                      style={styles.input}
-                      value={events.some(ev => ev.key === activeEventKey) ? activeEventKey : ''}
-                      onChange={e => updateGlobalSettings({ manualEventKey: e.target.value })}
-                    >
-                      <option value="">Select 2026 Event...</option>
-                      {events.map(ev => (
-                        <option key={ev.key} value={ev.key}>
-                          {ev.name} ({ev.key})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <input
-                    style={styles.input}
-                    placeholder="Or type Event Code (e.g. 2026utwv)"
-                    value={globalSettings.manualEventKey}
-                    onChange={e => updateGlobalSettings({ manualEventKey: e.target.value })}
-                  />
-                </div>
+                <input
+                  style={styles.input}
+                  placeholder="Event Code (e.g. 2026utwv)"
+                  value={globalSettings.manualEventKey}
+                  onChange={e => updateGlobalSettings({ manualEventKey: e.target.value })}
+                />
               ) : (
                 <input
                   style={{ ...styles.input, backgroundColor: '#0F172A', color: theme.muted, cursor: 'not-allowed', border: `1px solid ${theme.border}` }}
@@ -1520,7 +1535,7 @@ const HuskyScout = () => {
                         Team {item.team || 'TBD'}
                       </div>
                       <div style={{ fontSize: '11px', marginTop: '4px', fontWeight: 'bold', color: item.status === 'done' ? theme.green : (item.status === 'pending' ? theme.yellow : theme.muted) }}>
-                        {item.status === 'done' ? '✓ Scouted & Approved' : (item.status === 'pending' ? '⏳ Pending Lead Approval' : 'Not Scouted Yet')}
+                        {item.status === 'done' ? '✓ Scouted & Approved' : (item.status === 'pending' ? '⏳ Pending Approval' : 'Not Scouted Yet')}
                       </div>
                     </div>
                     <button
@@ -1552,7 +1567,7 @@ const HuskyScout = () => {
 
             {matches.length === 0 ? (
               <div style={{ ...styles.card, textAlign: 'center', color: theme.muted }}>
-                {tbaError ? `TBA Error: ${tbaError}` : `No TBA qualification match schedule loaded for ${resolvedEvent} yet. Select a TBA event in Manual Mode (like 2026utwv) or wait for the event schedule to post.`}
+                {tbaError ? `TBA Error: ${tbaError}` : `No TBA qualification match schedule loaded for ${resolvedEvent} yet. Enter a TBA event in Manual Mode (like 2026utwv) or wait for the schedule to post.`}
               </div>
             ) : (
               <>
@@ -1990,18 +2005,20 @@ const HuskyScout = () => {
               <div style={{ ...styles.card, textAlign: 'center', color: theme.muted }}>{tbaError ? `TBA Error: ${tbaError}` : 'No matches loaded.'}</div>
             ) : (
               ourMatches.map(m => {
-                const isRed = m.alliances.red.teams.some(t => String(t.replace(/^frc/, '')).trim() === '4585');
+                const redTeams = getAllianceTeams(m, 'red');
+                const blueTeams = getAllianceTeams(m, 'blue');
+                const isRed = redTeams.includes('4585');
                 return (
                   <div key={m.match_number} style={{ ...styles.card, borderLeft: `4px solid ${isRed ? '#EF4444' : '#3B82F6'}` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}><span style={{ fontWeight: 'bold' }}>Match QM {m.match_number}</span><span style={{ fontSize: '12px', color: isRed ? '#EF4444' : '#3B82F6', fontWeight: 'bold' }}>{isRed ? 'RED ALLIANCE' : 'BLUE ALLIANCE'}</span></div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                       <div style={{ padding: '6px', borderRadius: '6px', backgroundColor: '#EF44441F', border: '1px solid #EF44443F' }}>
                         <div style={{ fontSize: '10px', color: '#EF4444', fontWeight: 'bold', marginBottom: '4px' }}>RED</div>
-                        {m.alliances.red.teams.map(t => { const num = String(t.replace(/^frc/, '')).trim(); return <div key={t} style={{ fontSize: '13px', fontWeight: num === '4585' ? 'bold' : 'normal', color: num === '4585' ? theme.green : 'white' }}>Team {num} {num === '4585' && '★'}</div>; })}
+                        {redTeams.map(num => <div key={num} style={{ fontSize: '13px', fontWeight: num === '4585' ? 'bold' : 'normal', color: num === '4585' ? theme.green : 'white' }}>Team {num} {num === '4585' && '★'}</div>)}
                       </div>
                       <div style={{ padding: '6px', borderRadius: '6px', backgroundColor: '#3B82F61F', border: '1px solid #3B82F63F' }}>
                         <div style={{ fontSize: '10px', color: '#3B82F6', fontWeight: 'bold', marginBottom: '4px' }}>BLUE</div>
-                        {m.alliances.blue.teams.map(t => { const num = String(t.replace(/^frc/, '')).trim(); return <div key={t} style={{ fontSize: '13px', fontWeight: num === '4585' ? 'bold' : 'normal', color: num === '4585' ? theme.green : 'white' }}>Team {num} {num === '4585' && '★'}</div>; })}
+                        {blueTeams.map(num => <div key={num} style={{ fontSize: '13px', fontWeight: num === '4585' ? 'bold' : 'normal', color: num === '4585' ? theme.green : 'white' }}>Team {num} {num === '4585' && '★'}</div>)}
                       </div>
                     </div>
                   </div>
