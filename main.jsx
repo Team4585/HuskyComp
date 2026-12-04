@@ -79,11 +79,12 @@ const theme = { green: '#22C55E', bg: '#0F172A', card: '#1E293B', text: '#F8FAFC
 
 const styles = {
   container: { backgroundColor: theme.bg, minHeight: '100vh', padding: '16px', color: theme.text, fontFamily: 'sans-serif', boxSizing: 'border-box' },
-  card: { backgroundColor: theme.card, borderRadius: '16px', padding: '20px', marginBottom: '16px', border: `1px solid ${theme.border}`, boxSizing: 'border-box' },
+  card: { backgroundColor: theme.card, borderRadius: '24px', padding: '12px', marginBottom: '12px', border: `1px solid ${theme.border}`, boxSizing: 'border-box' },
+  subCard: { backgroundColor: '#0F172A', borderRadius: '12px', padding: '6px', border: `1px solid ${theme.border}`, boxSizing: 'border-box' },
   tile: (accentColor, disabled = false) => ({
     backgroundColor: theme.card,
-    borderRadius: '14px',
-    padding: '14px',
+    borderRadius: '16px',
+    padding: '12px',
     border: `1px solid ${theme.border}`,
     borderLeft: `4px solid ${disabled ? theme.border : accentColor}`,
     textAlign: 'left',
@@ -92,16 +93,16 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     justifyContent: 'space-between',
-    gap: '6px',
+    gap: '4px',
     width: '100%',
     boxSizing: 'border-box',
     color: theme.text
   }),
-  input: { width: '100%', padding: '12px', borderRadius: '10px', border: `1px solid ${theme.border}`, backgroundColor: '#0F172A', color: 'white', fontSize: '16px', outline: 'none', boxSizing: 'border-box' },
-  btn: { width: '100%', padding: '16px', borderRadius: '12px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontWeight: '900', fontSize: '16px', cursor: 'pointer', boxSizing: 'border-box' },
-  btnOutline: { width: '100%', padding: '16px', borderRadius: '12px', border: `2px solid ${theme.green}`, backgroundColor: 'transparent', color: theme.green, fontWeight: '900', fontSize: '16px', cursor: 'pointer', boxSizing: 'border-box' },
+  input: { width: '100%', padding: '12px', borderRadius: '12px', border: `1px solid ${theme.border}`, backgroundColor: '#0F172A', color: 'white', fontSize: '16px', outline: 'none', boxSizing: 'border-box' },
+  btn: { width: '100%', padding: '14px', borderRadius: '12px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontWeight: '900', fontSize: '16px', cursor: 'pointer', boxSizing: 'border-box' },
+  btnOutline: { width: '100%', padding: '14px', borderRadius: '12px', border: `2px solid ${theme.green}`, backgroundColor: 'transparent', color: theme.green, fontWeight: '900', fontSize: '16px', cursor: 'pointer', boxSizing: 'border-box' },
   pickerBtn: (active) => ({
-    padding: '10px', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '12px', flex: 1,
+    padding: '10px', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer', fontSize: '12px', flex: 1,
     backgroundColor: active ? theme.green : '#0F172A', color: active ? '#052e16' : 'white', border: active ? `1px solid ${theme.green}` : `1px solid ${theme.border}`
   }),
 };
@@ -165,7 +166,7 @@ const Counter = ({ label, value, onUpdate }) => (
       <button
         type="button"
         onClick={() => onUpdate(Math.max(0, (parseInt(value, 10) || 0) - 1))}
-        style={{ width: '40px', height: '40px', borderRadius: '10px', border: `1px solid ${theme.border}`, backgroundColor: '#1E293B', color: 'white', fontWeight: 'bold', cursor: 'pointer' }}
+        style={{ width: '40px', height: '40px', borderRadius: '12px', border: `1px solid ${theme.border}`, backgroundColor: '#1E293B', color: 'white', fontWeight: 'bold', cursor: 'pointer' }}
       >
         -
       </button>
@@ -181,7 +182,7 @@ const Counter = ({ label, value, onUpdate }) => (
       <button
         type="button"
         onClick={() => onUpdate((parseInt(value, 10) || 0) + 1)}
-        style={{ width: '40px', height: '40px', borderRadius: '10px', border: 'none', backgroundColor: theme.green, color: '#000', fontWeight: 'bold', cursor: 'pointer' }}
+        style={{ width: '40px', height: '40px', borderRadius: '12px', border: 'none', backgroundColor: theme.green, color: '#000', fontWeight: 'bold', cursor: 'pointer' }}
       >
         +
       </button>
@@ -1035,7 +1036,6 @@ const HuskyScout = () => {
     const currentOrder = customOrders[resolvedEvent] || picklist.map(t => String(t.team).trim());
     updateFirebasePicklist(currentOrder, updatedCats);
   };
-
   const runRemoteAiAnalysis = async () => {
     if (!isLead) return;
     const targetEvent = resolvedEvent;
@@ -1060,8 +1060,12 @@ const HuskyScout = () => {
         const matchNotes = matchRecords.map(h => h.data.notes).filter(Boolean).join(' | ');
         const drivetrains = Array.from(new Set(pitRecords.map(h => h.data.drivetrain).filter(Boolean))).join(', ') || 'Unknown';
         const mechanisms = Array.from(new Set(pitRecords.map(h => h.data.mechanism).filter(Boolean))).join(', ') || 'Unknown';
+        const teamOpr = oprs[item.team] !== undefined ? oprs[item.team] : 'N/A';
+        const tbaRankData = rankings.find(r => String(r.team_key).replace('frc', '') === String(item.team));
+        const tbaRank = tbaRankData ? `#${tbaRankData.rank}` : 'N/A';
+        const tbaRecord = tbaRankData?.record ? `${tbaRankData.record.wins}-${tbaRankData.record.losses}-${tbaRankData.record.ties}` : 'N/A';
 
-        return `Rank #${index + 1} - Team ${item.team}: Offense: ${item.avgOff}, Defense: ${item.avgDef}, Hybrid: ${item.hybrid} | Pits: [${drivetrains}, ${mechanisms}] | Notes: ${pitNotes} | ${matchNotes}`;
+        return `Current Order #${index + 1} - Team ${item.team}: OPR: ${teamOpr} | TBA Rank: ${tbaRank} (W-L-T: ${tbaRecord}) | Scouted Off Avg: ${item.avgOff}, Def Avg: ${item.avgDef}, Hybrid: ${item.hybrid} | Pits: [${drivetrains}, ${mechanisms}] | Notes: ${pitNotes} | ${matchNotes}`;
       }).join('\n');
 
       const rankingsSummary = rankings && rankings.length > 0
@@ -1440,8 +1444,8 @@ const HuskyScout = () => {
     return (
       <div style={styles.container}>
         <div style={{ maxWidth: '400px', margin: '40px auto', ...styles.card, textAlign: 'center' }}>
-          <h1 style={{ fontSize: '24px', fontWeight: '900', margin: '0 0 20px 0' }}>HUSKY<span style={{ color: theme.green }}>SCOUT</span></h1>
-          <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+          <h1 style={{ fontSize: '24px', fontWeight: '900', margin: '4px 0 16px 0' }}>HUSKY<span style={{ color: theme.green }}>SCOUT</span></h1>
+          <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div>
               <label style={{ fontSize: '10px', color: theme.muted, display: 'block', textAlign: 'left', marginBottom: '5px' }}>NAME</label>
               {allLoginNames.length > 0 ? (
@@ -1459,7 +1463,7 @@ const HuskyScout = () => {
             {loginError && <span style={{ color: '#ef4444', fontSize: '12px', fontWeight: 'bold' }}>{loginError}</span>}
             <button type="submit" style={styles.btn}>Log In</button>
           </form>
-          <div style={{ marginTop: '15px', fontSize: '12px', fontWeight: 'bold', color: isOnline ? theme.green : '#F59E0B' }}>
+          <div style={{ marginTop: '12px', fontSize: '12px', fontWeight: 'bold', color: isOnline ? theme.green : '#F59E0B' }}>
             {isOnline ? 'Online Mode' : 'Offline Mode'}
           </div>
         </div>
@@ -1493,15 +1497,15 @@ const HuskyScout = () => {
 
       <main style={{ maxWidth: '500px', margin: '0 auto' }}>
         {unsyncedCount > 0 && (
-          <div style={{ ...styles.card, border: '1px solid #F59E0B', textAlign: 'center', padding: '12px', marginBottom: '12px' }}>
+          <div style={{ ...styles.card, border: '1px solid #F59E0B', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#F59E0B' }}>{unsyncedCount} DATA SAVED ON DEVICE</span>
             {isOnline && db && (
-              <button onClick={pushUnsyncedDataAndClearTest} style={{ ...styles.btn, marginTop: '8px', padding: '10px', fontSize: '12px', backgroundColor: '#F59E0B', color: 'black' }}>
+              <button onClick={pushUnsyncedDataAndClearTest} style={{ ...styles.btn, padding: '12px', fontSize: '12px', backgroundColor: '#F59E0B', color: 'black' }}>
                 SYNC DATA NOW
               </button>
             )}
             {syncError && (
-              <div style={{ marginTop: '8px', fontSize: '11px', color: theme.red, fontWeight: 'bold' }}>
+              <div style={{ fontSize: '11px', color: theme.red, fontWeight: 'bold' }}>
                 {syncError}
               </div>
             )}
@@ -1510,7 +1514,7 @@ const HuskyScout = () => {
 
         {view === 'menu' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ ...styles.card, marginBottom: 0, padding: '14px 16px' }}>
+            <div style={{ ...styles.card, marginBottom: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: '10px', color: theme.muted, fontWeight: '800', letterSpacing: '0.5px' }}>ACTIVE EVENT</div>
@@ -1521,7 +1525,7 @@ const HuskyScout = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                   <span style={{
                     padding: '4px 8px',
-                    borderRadius: '6px',
+                    borderRadius: '8px',
                     fontSize: '10px',
                     fontWeight: '800',
                     backgroundColor: appMode === 'active' ? '#22C55E22' : (appMode === 'preevent' ? '#3B82F622' : '#F59E0B22'),
@@ -1566,7 +1570,6 @@ const HuskyScout = () => {
               <div style={{
                 ...styles.card,
                 marginBottom: 0,
-                padding: '14px 16px',
                 border: `1px solid ${nextAssignedMatch.alliance === 'red' ? '#EF444466' : '#3B82F666'}`,
                 borderLeft: `4px solid ${nextAssignedMatch.alliance === 'red' ? theme.red : '#3B82F6'}`,
                 backgroundColor: '#162032'
@@ -1600,7 +1603,7 @@ const HuskyScout = () => {
                     }}
                     style={{
                       padding: '10px 14px',
-                      borderRadius: '10px',
+                      borderRadius: '12px',
                       border: 'none',
                       backgroundColor: appMode === 'preevent' ? '#334155' : theme.green,
                       color: appMode === 'preevent' ? theme.muted : '#052e16',
@@ -1689,7 +1692,7 @@ const HuskyScout = () => {
                 onClick={() => setView('approvals')}
                 style={pendingApprovals.length > 0 ? {
                   ...styles.btn,
-                  padding: '14px 16px',
+                  padding: '12px 14px',
                   backgroundColor: '#F59E0B',
                   color: '#000',
                   display: 'flex',
@@ -1761,7 +1764,7 @@ const HuskyScout = () => {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {myAssignedMatches.map(item => (
-                  <div key={`${item.matchNumber}_${item.slot}`} style={{ ...styles.card, margin: 0, padding: '14px 16px', borderLeft: `4px solid ${item.alliance === 'red' ? theme.red : '#3B82F6'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div key={`${item.matchNumber}_${item.slot}`} style={{ ...styles.card, margin: 0, borderLeft: `4px solid ${item.alliance === 'red' ? theme.red : '#3B82F6'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                       <div style={{ fontWeight: 'bold', fontSize: '15px' }}>
                         QM {item.matchNumber} — <span style={{ color: item.alliance === 'red' ? theme.red : '#3B82F6' }}>{item.slotLabel}</span>
@@ -1782,7 +1785,7 @@ const HuskyScout = () => {
                         setMatchData({ ...emptyMatch, match: String(item.matchNumber), team: item.team || '' });
                         setView('match');
                       }}
-                      style={{ padding: '10px 14px', borderRadius: '8px', border: 'none', backgroundColor: appMode === 'preevent' ? '#334155' : theme.green, color: appMode === 'preevent' ? theme.muted : '#052e16', fontWeight: 'bold', fontSize: '12px', cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer' }}
+                      style={{ padding: '10px 14px', borderRadius: '12px', border: 'none', backgroundColor: appMode === 'preevent' ? '#334155' : theme.green, color: appMode === 'preevent' ? theme.muted : '#052e16', fontWeight: 'bold', fontSize: '12px', cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer' }}
                     >
                       {item.status === 'todo' ? 'Scout →' : 'Scout Again'}
                     </button>
@@ -1806,7 +1809,7 @@ const HuskyScout = () => {
               </div>
             ) : (
               <>
-                <div style={{ ...styles.card, padding: '14px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', textAlign: 'center' }}>
+                <div style={{ ...styles.card, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', textAlign: 'center' }}>
                   <div><div style={{ fontSize: '16px', fontWeight: '900', color: theme.green }}>{coverageSummary.approved}</div><div style={{ fontSize: '10px', color: theme.muted }}>Approved</div></div>
                   <div><div style={{ fontSize: '16px', fontWeight: '900', color: theme.yellow }}>{coverageSummary.pending}</div><div style={{ fontSize: '10px', color: theme.muted }}>Pending</div></div>
                   <div><div style={{ fontSize: '16px', fontWeight: '900', color: theme.red }}>{coverageSummary.missing}</div><div style={{ fontSize: '10px', color: theme.muted }}>Missing</div></div>
@@ -1814,7 +1817,7 @@ const HuskyScout = () => {
                 </div>
 
                 <form onSubmit={handleAssignShift} style={styles.card}>
-                  <div style={{ fontSize: '13px', fontWeight: '800', color: '#6366F1', marginBottom: '12px' }}>QUICK SHIFT ASSIGNER ({matches.length} TBA Matches)</div>
+                  <div style={{ fontSize: '13px', fontWeight: '800', color: '#6366F1', marginBottom: '10px' }}>QUICK SHIFT ASSIGNER ({matches.length} TBA Matches)</div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
                     <div>
                       <label style={{ fontSize: '10px', color: theme.muted }}>PERSON</label>
@@ -1865,7 +1868,7 @@ const HuskyScout = () => {
                       return true;
                     })
                     .map(row => (
-                      <div key={row.matchNumber} style={{ ...styles.card, margin: 0, padding: '14px' }}>
+                      <div key={row.matchNumber} style={{ ...styles.card, margin: 0 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                           <span style={{ fontWeight: '900', fontSize: '15px' }}>QM {row.matchNumber}</span>
                           <span style={{ fontSize: '11px', fontWeight: 'bold', color: row.isMissingAny ? theme.muted : theme.green }}>
@@ -1874,8 +1877,8 @@ const HuskyScout = () => {
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                           {row.slots.map(s => (
-                            <div key={s.key} style={{ backgroundColor: '#0F172A', padding: '8px', borderRadius: '8px', border: `1px solid ${s.alliance === 'red' ? '#EF444444' : '#3B82F644'}` }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10px', marginBottom: '4px' }}>
+                            <div key={s.key} style={{ ...styles.subCard, border: `1px solid ${s.alliance === 'red' ? '#EF444444' : '#3B82F644'}` }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10px', marginBottom: '4px', padding: '0 2px' }}>
                                 <span style={{ fontWeight: 'bold', color: s.alliance === 'red' ? theme.red : '#3B82F6' }}>
                                   {s.label}: {s.team}
                                 </span>
@@ -1885,8 +1888,10 @@ const HuskyScout = () => {
                               </div>
                               {s.scoutedBy ? (
                                 <div style={{
-                                  ...styles.input,
+                                  width: '100%',
                                   padding: '6px',
+                                  borderRadius: '6px',
+                                  border: `1px solid ${theme.border}`,
                                   fontSize: '12px',
                                   backgroundColor: '#1E293B',
                                   color: s.coverage === 'approved' ? theme.green : theme.yellow,
@@ -1894,7 +1899,8 @@ const HuskyScout = () => {
                                   cursor: 'not-allowed',
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
-                                  textOverflow: 'ellipsis'
+                                  textOverflow: 'ellipsis',
+                                  boxSizing: 'border-box'
                                 }}>
                                   {s.coverage === 'approved' ? '✓' : '⏳'} {s.scoutedBy}
                                 </div>
@@ -1902,7 +1908,7 @@ const HuskyScout = () => {
                                 <select
                                   value={s.assignee}
                                   onChange={e => handleAssignSingleSlot(row.matchNumber, s.key, e.target.value)}
-                                  style={{ ...styles.input, padding: '6px', fontSize: '12px' }}
+                                  style={{ ...styles.input, padding: '6px', fontSize: '12px', borderRadius: '6px' }}
                                 >
                                   <option value="">Unassigned</option>
                                   {allLoginNames.map(name => <option key={name} value={name}>{name}</option>)}
@@ -1912,7 +1918,7 @@ const HuskyScout = () => {
                                   value={s.assignee}
                                   placeholder="Assign name..."
                                   onChange={e => handleAssignSingleSlot(row.matchNumber, s.key, e.target.value)}
-                                  style={{ ...styles.input, padding: '6px', fontSize: '12px' }}
+                                  style={{ ...styles.input, padding: '6px', fontSize: '12px', borderRadius: '6px' }}
                                 />
                               )}
                             </div>
@@ -1936,10 +1942,10 @@ const HuskyScout = () => {
             {groupedPendingApprovals.length === 0 ? (
               <div style={{ ...styles.card, textAlign: 'center', color: theme.muted }}>No pending submissions to review.</div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {groupedPendingApprovals.map(([scouterName, records]) => (
                   <div key={scouterName} style={{ ...styles.card, margin: 0, borderLeft: `4px solid ${theme.yellow}` }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', paddingBottom: '8px', borderBottom: `1px solid ${theme.border}` }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingBottom: '8px', borderBottom: `1px solid ${theme.border}` }}>
                       <div>
                         <span style={{ fontSize: '16px', fontWeight: '900', color: 'white' }}>{scouterName}</span>
                         <span style={{ fontSize: '12px', color: theme.yellow, marginLeft: '8px', fontWeight: 'bold' }}>
@@ -1949,15 +1955,15 @@ const HuskyScout = () => {
                       <button
                         type="button"
                         onClick={() => approveScouterPending(scouterName)}
-                        style={{ padding: '7px 12px', borderRadius: '8px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '11px', fontWeight: '900', cursor: 'pointer' }}
+                        style={{ padding: '8px 12px', borderRadius: '12px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '11px', fontWeight: '900', cursor: 'pointer' }}
                       >
                         Approve All ({records.length})
                       </button>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {records.map(record => (
-                        <div key={record.id} style={{ padding: '12px', borderRadius: '10px', backgroundColor: '#0F172A', border: `1px solid ${theme.border}` }}>
+                        <div key={record.id} style={{ ...styles.subCard, padding: '8px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: theme.muted, marginBottom: '4px' }}>
                             <span style={{ fontWeight: 'bold', color: record.type === 'pit' ? '#3B82F6' : theme.green }}>
                               {record.type === 'pit' ? `PIT | Team ${record.data.team}` : `QM ${record.data.match} | Team ${record.data.team}`}
@@ -1982,7 +1988,7 @@ const HuskyScout = () => {
                               )}
                             </div>
                           )}
-                          <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
                             <button type="button" onClick={() => updateApprovalStatus(record, 'approved')} style={{ padding: '6px 10px', borderRadius: '6px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Approve</button>
                             <button type="button" onClick={() => startEditRecord(record, 'approvals')} style={{ padding: '6px 10px', borderRadius: '6px', border: `1px solid #3B82F6`, backgroundColor: 'transparent', color: '#3B82F6', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Edit & Approve</button>
                             {confirmDeleteId === record.id ? (
@@ -2012,7 +2018,7 @@ const HuskyScout = () => {
             </div>
             <div style={styles.card}>
               {!editingRecord && (
-                <div style={{ marginBottom: '15px' }}>
+                <div style={{ marginBottom: '12px' }}>
                   <label style={{ fontSize: '10px', color: theme.muted, display: 'block', marginBottom: '4px' }}>STATION MODE</label>
                   <select style={styles.input} value={stationSlot} onChange={e => setStationSlot(e.target.value)}>
                     <option value="assigned">Use My Match Assignment</option>
@@ -2026,7 +2032,7 @@ const HuskyScout = () => {
                   </select>
                 </div>
               )}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '15px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                 <div>
                   <label style={{ fontSize: '10px', color: theme.muted }}>
                     MATCH #{tbaMaxMatch ? ` (1-${tbaMaxMatch})` : ''}
@@ -2071,18 +2077,18 @@ const HuskyScout = () => {
               </div>
               <Counter label="Auto Pieces" value={matchData.autoPieces} onUpdate={v => setMatchData({ ...matchData, autoPieces: v })} />
               <Counter label="Teleop Pieces" value={matchData.teleopPieces} onUpdate={v => setMatchData({ ...matchData, teleopPieces: v })} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '15px', marginBottom: '15px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', marginBottom: '12px' }}>
                 <span style={{ fontSize: '14px', fontWeight: '700' }}>Climb Successful?</span>
                 <input type="checkbox" checked={matchData.climb} onChange={e => setMatchData({ ...matchData, climb: e.target.checked })} style={{ width: '24px', height: '24px', accentColor: theme.green }} />
               </div>
-              <div style={{ marginBottom: '15px' }}>
+              <div style={{ marginBottom: '12px' }}>
                 <label style={{ fontSize: '10px', color: theme.muted }}>DEFENSE QUALITY</label>
                 <div style={{ display: 'flex', gap: '4px', marginTop: '5px' }}>
                   {[0, 1, 2, 3, 4, 5].map(q => <button key={q} type="button" onClick={() => setMatchData({ ...matchData, defenseQuality: q })} style={styles.pickerBtn(matchData.defenseQuality === q)}>{q === 0 ? 'None' : q}</button>)}
                 </div>
               </div>
               <Counter label="Defense Fouls" value={matchData.defenseFouls} onUpdate={v => setMatchData({ ...matchData, defenseFouls: v })} />
-              <div style={{ margin: '15px 0', padding: '12px', borderRadius: '10px', backgroundColor: '#0F172A', display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: `1px solid ${theme.border}` }}>
+              <div style={{ margin: '12px 0', padding: '12px', borderRadius: '12px', backgroundColor: '#0F172A', display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: `1px solid ${theme.border}` }}>
                 <span style={{ fontSize: '14px', fontWeight: '700', color: theme.muted }}>Est. Match Points</span>
                 <span style={{ fontSize: '18px', fontWeight: '900', color: theme.green }}>{calculateScore(matchData.autoPieces, matchData.teleopPieces, matchData.climb)}</span>
               </div>
@@ -2099,33 +2105,33 @@ const HuskyScout = () => {
               <span style={{ fontWeight: 'bold', color: '#3B82F6' }}>{editingRecord ? 'EDIT PIT RECORD' : 'PIT SCOUTING'}</span>
             </div>
             <div style={styles.card}>
-              <div style={{ marginBottom: '15px' }}>
+              <div style={{ marginBottom: '12px' }}>
                 <label style={{ fontSize: '10px', color: theme.muted }}>TEAM #</label>
                 <input type="number" style={styles.input} value={pitData.team} onChange={e => setPitData({ ...pitData, team: String(e.target.value).trim() })} required />
               </div>
-              <div style={{ marginBottom: '15px' }}>
+              <div style={{ marginBottom: '12px' }}>
                 <label style={{ fontSize: '10px', color: theme.muted }}>DRIVETRAIN</label>
                 <div style={{ display: 'flex', gap: '5px', marginTop: '5px' }}>
                   {['Swerve', 'Tank', 'Mecanum'].map(opt => <button key={opt} type="button" onClick={() => setPitData({ ...pitData, drivetrain: opt })} style={styles.pickerBtn(pitData.drivetrain === opt)}>{opt}</button>)}
                 </div>
               </div>
-              <div style={{ marginBottom: '15px' }}>
+              <div style={{ marginBottom: '12px' }}>
                 <label style={{ fontSize: '10px', color: theme.muted }}>PRIMARY MECHANISM</label>
                 <div style={{ display: 'flex', gap: '5px', marginTop: '5px' }}>
                   {['Elevator', 'Arm', 'Shooter', 'None'].map(opt => <button key={opt} type="button" onClick={() => setPitData({ ...pitData, mechanism: opt })} style={styles.pickerBtn(pitData.mechanism === opt)}>{opt}</button>)}
                 </div>
               </div>
-              <div style={{ marginBottom: '15px' }}>
+              <div style={{ marginBottom: '12px' }}>
                 <label style={{ fontSize: '10px', color: theme.muted, display: 'block', marginBottom: '8px' }}>PHOTOS (MAX 3)</label>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {(pitData.photos || []).map((photo, index) => (
-                    <div key={index} style={{ position: 'relative', width: '80px', height: '80px', borderRadius: '8px', border: `1px solid ${theme.border}`, overflow: 'hidden' }}>
+                    <div key={index} style={{ position: 'relative', width: '80px', height: '80px', borderRadius: '12px', border: `1px solid ${theme.border}`, overflow: 'hidden' }}>
                       <img src={photo} alt={`pit-${index}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      <button type="button" onClick={() => removePhoto(index)} style={{ position: 'absolute', top: '2px', right: '2px', backgroundColor: '#EF4444', color: 'white', border: 'none', borderRadius: '50%', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '10px', fontWeight: 'bold' }}>×</button>
+                      <button type="button" onClick={() => removePhoto(index)} style={{ position: 'absolute', top: '4px', right: '4px', backgroundColor: '#EF4444', color: 'white', border: 'none', borderRadius: '50%', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '10px', fontWeight: 'bold' }}>×</button>
                     </div>
                   ))}
                   {(pitData.photos || []).length < 3 && (
-                    <label style={{ width: '80px', height: '80px', borderRadius: '8px', border: `2px dashed ${theme.border}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', backgroundColor: '#0F172A' }}>
+                    <label style={{ width: '80px', height: '80px', borderRadius: '12px', border: `2px dashed ${theme.border}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', backgroundColor: '#0F172A' }}>
                       <span style={{ fontSize: '18px', color: theme.muted }}>+</span><span style={{ fontSize: '9px', color: theme.muted }}>Add Image</span>
                       <input type="file" accept="image/*" capture="environment" onChange={handlePhotoUpload} style={{ display: 'none' }} multiple />
                     </label>
@@ -2152,9 +2158,9 @@ const HuskyScout = () => {
             </div>
 
             {currentAi.previewOrder && (currentAi.recommendedOrder.length > 0 || Object.keys(currentAi.recommendedCategories).length > 0) && (
-              <div style={{ ...styles.card, border: `1px solid #F59E0B`, padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <div style={{ ...styles.card, border: `1px solid #F59E0B`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
                 <div><span style={{ fontSize: '13px', fontWeight: 'bold', color: '#F59E0B', display: 'block' }}>PREVIEWING SUGGESTED AI PICKS</span><span style={{ fontSize: '11px', color: theme.muted }}>Review recommendations below. Click Approve to save.</span></div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
                   <button onClick={() => {
                     const newOrder = currentAi.recommendedOrder;
                     const newCats = { ...(teamCategories[resolvedEvent] || {}), ...currentAi.recommendedCategories };
@@ -2162,10 +2168,10 @@ const HuskyScout = () => {
                     setTeamCategories(prev => ({ ...prev, [resolvedEvent]: newCats }));
                     updateFirebasePicklist(newOrder, newCats);
                     updateEventAiState(resolvedEvent, { previewOrder: false });
-                  }} style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>Approve</button>
+                  }} style={{ padding: '8px 12px', borderRadius: '12px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>Approve</button>
                   <button onClick={() => {
                     updateEventAiState(resolvedEvent, { previewOrder: false, recommendedOrder: [], recommendedCategories: {} });
-                  }} style={{ padding: '8px 12px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: 'transparent', color: 'white', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>Discard</button>
+                  }} style={{ padding: '8px 12px', borderRadius: '12px', border: `1px solid ${theme.border}`, backgroundColor: 'transparent', color: 'white', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>Discard</button>
                 </div>
               </div>
             )}
@@ -2185,7 +2191,7 @@ const HuskyScout = () => {
                   const eventCats = teamCategories[resolvedEvent] || {};
                   const myCat = currentAi.previewOrder ? (currentAi.recommendedCategories[item.team] !== undefined ? currentAi.recommendedCategories[item.team] : eventCats[item.team]) : eventCats[item.team];
 
-                  let cardStyle = { ...styles.card, margin: 0, padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '4px' };
+                  let cardStyle = { ...styles.card, margin: 0, display: 'flex', flexDirection: 'column', gap: '4px' };
                   if (myCat === 'first') cardStyle.borderLeft = `5px solid ${theme.green}`;
                   else if (myCat === 'second') cardStyle.borderLeft = `5px solid ${theme.yellow}`;
                   else if (myCat === 'dnp') { cardStyle.borderLeft = `5px solid ${theme.red}`; cardStyle.backgroundColor = '#1F1111'; }
@@ -2193,31 +2199,31 @@ const HuskyScout = () => {
                   return (
                     <div key={item.team} style={cardStyle}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <div onClick={() => setExpandedTeam(isExpanded ? null : item.team)} style={{ display: 'flex', alignItems: 'flex-start', gap: '15px', cursor: 'pointer', flex: 1 }}>
+                        <div onClick={() => setExpandedTeam(isExpanded ? null : item.team)} style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', cursor: 'pointer', flex: 1 }}>
                           <span style={{ fontSize: '16px', fontWeight: '900', color: theme.green, minWidth: '24px', marginTop: '2px' }}>#{index + 1}</span>
                           <div>
                             <span style={{ fontSize: '16px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px' }}>Team {item.team}<span style={{ fontSize: '10px', color: theme.muted, fontWeight: 'normal' }}>{isExpanded ? '▲ hide details' : '▼ show details'}</span></span>
                             <div style={{ fontSize: '11px', color: theme.muted, marginTop: '2px' }}>Off Avg: {item.avgOff} | Def Avg: {item.avgDef} | Hybrid: {item.hybrid}</div>
                             <div style={{ fontSize: '11px', color: '#3B82F6', marginTop: '2px', fontWeight: '600' }}>TBA Rank: {tbaRank} {tbaRankData && `(${tbaRankData.record.wins}-${tbaRankData.record.losses})`} | OPR: {teamOpr}</div>
                             <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
-                              <button onClick={(e) => { e.stopPropagation(); toggleCategory(item.team, 'first'); }} style={{ fontSize: '9px', fontWeight: 'bold', padding: '3px 6px', borderRadius: '4px', backgroundColor: myCat === 'first' ? theme.green : 'transparent', color: myCat === 'first' ? '#000' : theme.green, border: `1px solid ${theme.green}`, cursor: 'pointer' }}>1st Pick</button>
-                              <button onClick={(e) => { e.stopPropagation(); toggleCategory(item.team, 'second'); }} style={{ fontSize: '9px', fontWeight: 'bold', padding: '3px 6px', borderRadius: '4px', backgroundColor: myCat === 'second' ? theme.yellow : 'transparent', color: myCat === 'second' ? '#000' : theme.yellow, border: `1px solid ${theme.yellow}`, cursor: 'pointer' }}>2nd Pick</button>
-                              <button onClick={(e) => { e.stopPropagation(); toggleCategory(item.team, 'dnp'); }} style={{ fontSize: '9px', fontWeight: 'bold', padding: '3px 6px', borderRadius: '4px', backgroundColor: myCat === 'dnp' ? theme.red : 'transparent', color: myCat === 'dnp' ? '#fff' : theme.red, border: `1px solid ${theme.red}`, cursor: 'pointer' }}>DNP</button>
+                              <button onClick={(e) => { e.stopPropagation(); toggleCategory(item.team, 'first'); }} style={{ fontSize: '9px', fontWeight: 'bold', padding: '4px 8px', borderRadius: '6px', backgroundColor: myCat === 'first' ? theme.green : 'transparent', color: myCat === 'first' ? '#000' : theme.green, border: `1px solid ${theme.green}`, cursor: 'pointer' }}>1st Pick</button>
+                              <button onClick={(e) => { e.stopPropagation(); toggleCategory(item.team, 'second'); }} style={{ fontSize: '9px', fontWeight: 'bold', padding: '4px 8px', borderRadius: '6px', backgroundColor: myCat === 'second' ? theme.yellow : 'transparent', color: myCat === 'second' ? '#000' : theme.yellow, border: `1px solid ${theme.yellow}`, cursor: 'pointer' }}>2nd Pick</button>
+                              <button onClick={(e) => { e.stopPropagation(); toggleCategory(item.team, 'dnp'); }} style={{ fontSize: '9px', fontWeight: 'bold', padding: '4px 8px', borderRadius: '6px', backgroundColor: myCat === 'dnp' ? theme.red : 'transparent', color: myCat === 'dnp' ? '#fff' : theme.red, border: `1px solid ${theme.red}`, cursor: 'pointer' }}>DNP</button>
                             </div>
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: '6px' }}>
-                          <button type="button" disabled={index === 0 || showDefaultStats} onClick={(e) => { e.stopPropagation(); moveTeam(index, 'up'); }} style={{ width: '32px', height: '32px', borderRadius: '6px', border: `1px solid ${theme.border}`, backgroundColor: '#1E293B', color: (index === 0 || showDefaultStats) ? theme.border : 'white', fontWeight: 'bold', cursor: (index === 0 || showDefaultStats) ? 'not-allowed' : 'pointer' }}>▲</button>
-                          <button type="button" disabled={index === picklist.length - 1 || showDefaultStats} onClick={(e) => { e.stopPropagation(); moveTeam(index, 'down'); }} style={{ width: '32px', height: '32px', borderRadius: '6px', border: `1px solid ${theme.border}`, backgroundColor: '#1E293B', color: (index === picklist.length - 1 || showDefaultStats) ? theme.border : 'white', fontWeight: 'bold', cursor: (index === picklist.length - 1 || showDefaultStats) ? 'not-allowed' : 'pointer' }}>▼</button>
+                          <button type="button" disabled={index === 0 || showDefaultStats} onClick={(e) => { e.stopPropagation(); moveTeam(index, 'up'); }} style={{ width: '32px', height: '32px', borderRadius: '12px', border: `1px solid ${theme.border}`, backgroundColor: '#1E293B', color: (index === 0 || showDefaultStats) ? theme.border : 'white', fontWeight: 'bold', cursor: (index === 0 || showDefaultStats) ? 'not-allowed' : 'pointer' }}>▲</button>
+                          <button type="button" disabled={index === picklist.length - 1 || showDefaultStats} onClick={(e) => { e.stopPropagation(); moveTeam(index, 'down'); }} style={{ width: '32px', height: '32px', borderRadius: '12px', border: `1px solid ${theme.border}`, backgroundColor: '#1E293B', color: (index === picklist.length - 1 || showDefaultStats) ? theme.border : 'white', fontWeight: 'bold', cursor: (index === picklist.length - 1 || showDefaultStats) ? 'not-allowed' : 'pointer' }}>▼</button>
                         </div>
                       </div>
                       {isExpanded && (
-                        <div style={{ borderTop: `1px solid ${theme.border}`, paddingTop: '12px', marginTop: '8px' }}>
+                        <div style={{ borderTop: `1px solid ${theme.border}`, paddingTop: '10px', marginTop: '8px' }}>
                           {pits.length > 0 ? (
-                            <div style={{ marginBottom: '12px' }}>
+                            <div style={{ marginBottom: '10px' }}>
                               <h4 style={{ margin: '0 0 6px 0', fontSize: '11px', color: '#3B82F6', fontWeight: '900' }}>PIT DATA</h4>
                               {pits.map(p => (
-                                <div key={p.id} style={{ fontSize: '12px', backgroundColor: '#0F172A', padding: '10px', borderRadius: '8px', border: `1px solid ${theme.border}`, marginBottom: '6px' }}>
+                                <div key={p.id} style={{ ...styles.subCard, padding: '8px', fontSize: '12px', marginBottom: '6px' }}>
                                   <div style={{ color: theme.muted, fontSize: '10px', marginBottom: '4px' }}>Scouted by: {p.scouter || 'Unknown'}</div>
                                   <div>Drivetrain: {p.data.drivetrain} | Mechanism: {p.data.mechanism}</div>
                                   {p.data.notes && <div style={{ fontStyle: 'italic', color: theme.muted, marginTop: '4px' }}>"{p.data.notes}"</div>}
@@ -2225,13 +2231,13 @@ const HuskyScout = () => {
                                 </div>
                               ))}
                             </div>
-                          ) : <div style={{ fontSize: '11px', color: theme.muted, marginBottom: '12px', fontStyle: 'italic' }}>No approved pit data.</div>}
+                          ) : <div style={{ fontSize: '11px', color: theme.muted, marginBottom: '10px', fontStyle: 'italic' }}>No approved pit data.</div>}
                           {matchesFiltered.length > 0 ? (
                             <div>
                               <h4 style={{ margin: '0 0 6px 0', fontSize: '11px', color: theme.green, fontWeight: '900' }}>MATCH HISTORY ({matchesFiltered.length})</h4>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                 {matchesFiltered.map(m => (
-                                  <div key={m.id} style={{ fontSize: '12px', backgroundColor: '#0F172A', padding: '10px', borderRadius: '8px', border: `1px solid ${theme.border}` }}>
+                                  <div key={m.id} style={{ ...styles.subCard, padding: '8px', fontSize: '12px' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold' }}><span>QM {m.data.match}</span><span style={{ color: theme.green }}>Score: {calculateScore(m.data.autoPieces, m.data.teleopPieces, m.data.climb)} pts</span></div>
                                     <div style={{ color: theme.muted, fontSize: '10px', marginBottom: '4px' }}>Scouted by: {m.scouter || 'Unknown'}</div>
                                     <div style={{ marginTop: '2px' }}>Auto: {m.data.autoPieces} | Teleop: {m.data.teleopPieces} | Climb: {m.data.climb ? 'Yes' : 'No'}</div>
@@ -2249,9 +2255,9 @@ const HuskyScout = () => {
                 })}
               </div>
             )}
-            <div style={{ ...styles.card, marginTop: '20px' }}>
+            <div style={{ ...styles.card, marginTop: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}><span style={{ fontSize: '14px', fontWeight: '800', color: '#8B5CF6' }}>AI Strategy ({resolvedEvent})</span></div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '15px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
                 <div>
                   <label style={{ fontSize: '10px', color: theme.muted }}>Strategy</label>
                   <select style={{ ...styles.input, marginTop: '5px' }} value={aiStrategy} onChange={e => setAiStrategy(e.target.value)}>
@@ -2263,7 +2269,7 @@ const HuskyScout = () => {
               <button onClick={runRemoteAiAnalysis} disabled={currentAi.loading} style={{ ...styles.btn, backgroundColor: '#8B5CF6', color: 'white' }}>{currentAi.loading ? 'Loading...' : 'Generate Suggestions'}</button>
               {currentAi.error && <div style={{ color: '#EF4444', fontSize: '12px', marginTop: '10px', fontWeight: 'bold' }}>{currentAi.error}</div>}
               {currentAi.suggestions && (
-                <div style={{ marginTop: '15px', padding: '12px', backgroundColor: '#0F172A', borderRadius: '10px', border: `1px solid ${theme.border}`, maxHeight: '300px', overflowY: 'auto' }}>
+                <div style={{ marginTop: '12px', padding: '12px', backgroundColor: '#0F172A', borderRadius: '12px', border: `1px solid ${theme.border}`, maxHeight: '300px', overflowY: 'auto' }}>
                   <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'sans-serif', fontSize: '12px', color: theme.text, margin: 0, lineHeight: '1.5' }}>{currentAi.suggestions}</pre>
                 </div>
               )}
@@ -2286,12 +2292,12 @@ const HuskyScout = () => {
                 return (
                   <div key={m.match_number} style={{ ...styles.card, borderLeft: `4px solid ${isRed ? '#EF4444' : '#3B82F6'}` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}><span style={{ fontWeight: 'bold' }}>Match QM {m.match_number}</span><span style={{ fontSize: '12px', color: isRed ? '#EF4444' : '#3B82F6', fontWeight: 'bold' }}>{isRed ? 'RED ALLIANCE' : 'BLUE ALLIANCE'}</span></div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                      <div style={{ padding: '6px', borderRadius: '6px', backgroundColor: '#EF44441F', border: '1px solid #EF44443F' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div style={{ padding: '8px', borderRadius: '12px', backgroundColor: '#EF44441F', border: '1px solid #EF44443F' }}>
                         <div style={{ fontSize: '10px', color: '#EF4444', fontWeight: 'bold', marginBottom: '4px' }}>RED</div>
                         {redTeams.map(num => <div key={num} style={{ fontSize: '13px', fontWeight: num === '4585' ? 'bold' : 'normal', color: num === '4585' ? theme.green : 'white' }}>Team {num} {num === '4585' && '★'}</div>)}
                       </div>
-                      <div style={{ padding: '6px', borderRadius: '6px', backgroundColor: '#3B82F61F', border: '1px solid #3B82F63F' }}>
+                      <div style={{ padding: '8px', borderRadius: '12px', backgroundColor: '#3B82F61F', border: '1px solid #3B82F63F' }}>
                         <div style={{ fontSize: '10px', color: '#3B82F6', fontWeight: 'bold', marginBottom: '4px' }}>BLUE</div>
                         {blueTeams.map(num => <div key={num} style={{ fontSize: '13px', fontWeight: num === '4585' ? 'bold' : 'normal', color: num === '4585' ? theme.green : 'white' }}>Team {num} {num === '4585' && '★'}</div>)}
                       </div>
@@ -2315,16 +2321,16 @@ const HuskyScout = () => {
               const matchRecords = eventRecords.filter(h => h.type === 'match');
               const pitRecords = eventRecords.filter(h => h.type === 'pit');
               return (
-                <div key={eventKey} style={{ ...styles.card, marginBottom: '20px' }}>
-                  <h2 style={{ fontSize: '18px', color: theme.green, margin: '0 0 15px 0', borderBottom: `1px solid ${theme.border}`, paddingBottom: '8px' }}>{eventName}</h2>
-                  <div style={{ marginBottom: '20px' }}>
-                    <h3 style={{ fontSize: '14px', color: '#3B82F6', margin: '0 0 10px 0', fontWeight: '900' }}>PIT SCOUTING</h3>
-                    {pitRecords.length === 0 ? <div style={{ fontSize: '12px', color: theme.muted, fontStyle: 'italic' }}>No pit records.</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div key={eventKey} style={{ ...styles.card, marginBottom: '16px' }}>
+                  <h2 style={{ fontSize: '18px', color: theme.green, margin: '0 0 12px 0', borderBottom: `1px solid ${theme.border}`, paddingBottom: '8px' }}>{eventName}</h2>
+                  <div style={{ marginBottom: '16px' }}>
+                    <h3 style={{ fontSize: '14px', color: '#3B82F6', margin: '0 0 8px 0', fontWeight: '900' }}>PIT SCOUTING</h3>
+                    {pitRecords.length === 0 ? <div style={{ fontSize: '12px', color: theme.muted, fontStyle: 'italic' }}>No pit records.</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {pitRecords.map(record => {
                         const status = record.approvalStatus || 'pending';
                         const canScouterEdit = !isLead && record.scouter === currentUser && status === 'pending';
                         return (
-                          <div key={record.id} style={{ padding: '12px', borderRadius: '10px', backgroundColor: '#0F172A', border: `1px solid ${status === 'pending' ? theme.yellow : (status === 'rejected' ? theme.red : theme.border)}` }}>
+                          <div key={record.id} style={{ ...styles.subCard, padding: '8px', border: `1px solid ${status === 'pending' ? theme.yellow : (status === 'rejected' ? theme.red : theme.border)}` }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: theme.muted }}><span style={{ fontWeight: 'bold', color: '#3B82F6' }}>Team {record.data.team}</span><span>{record.timestamp}</span></div>
                             <div style={{ fontSize: '10px', color: theme.muted, fontStyle: 'italic', marginBottom: '4px' }}>
                               Scouted by: {record.scouter || 'Unknown'} | Status: <span style={{ fontWeight: 'bold', color: status === 'pending' ? theme.yellow : (status === 'rejected' ? theme.red : theme.green) }}>{status.toUpperCase()}</span>
@@ -2339,7 +2345,7 @@ const HuskyScout = () => {
                               )}
                             </div>
                             {(isLead || canScouterEdit) && (
-                              <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
                                 {isLead && status !== 'approved' && (
                                   <button type="button" onClick={() => updateApprovalStatus(record, 'approved')} style={{ padding: '5px 10px', borderRadius: '6px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Approve</button>
                                 )}
@@ -2363,13 +2369,13 @@ const HuskyScout = () => {
                     </div>}
                   </div>
                   <div>
-                    <h3 style={{ fontSize: '14px', color: theme.green, margin: '0 0 10px 0', fontWeight: '900' }}>MATCH SCOUTING</h3>
-                    {matchRecords.length === 0 ? <div style={{ fontSize: '12px', color: theme.muted, fontStyle: 'italic' }}>No match records.</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <h3 style={{ fontSize: '14px', color: theme.green, margin: '0 0 8px 0', fontWeight: '900' }}>MATCH SCOUTING</h3>
+                    {matchRecords.length === 0 ? <div style={{ fontSize: '12px', color: theme.muted, fontStyle: 'italic' }}>No match records.</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {matchRecords.map(record => {
                         const status = record.approvalStatus || 'pending';
                         const canScouterEdit = !isLead && record.scouter === currentUser && status === 'pending';
                         return (
-                          <div key={record.id} style={{ padding: '12px', borderRadius: '10px', backgroundColor: '#0F172A', border: `1px solid ${status === 'pending' ? theme.yellow : (status === 'rejected' ? theme.red : theme.border)}` }}>
+                          <div key={record.id} style={{ ...styles.subCard, padding: '8px', border: `1px solid ${status === 'pending' ? theme.yellow : (status === 'rejected' ? theme.red : theme.border)}` }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: theme.muted }}><span style={{ fontWeight: 'bold', color: theme.green }}>Match {record.data.match} | Team {record.data.team}</span><span>{record.timestamp}</span></div>
                             <div style={{ fontSize: '10px', color: theme.muted, fontStyle: 'italic', marginBottom: '4px' }}>
                               Scouted by: {record.scouter || 'Unknown'} | Status: <span style={{ fontWeight: 'bold', color: status === 'pending' ? theme.yellow : (status === 'rejected' ? theme.red : theme.green) }}>{status.toUpperCase()}</span>
@@ -2381,7 +2387,7 @@ const HuskyScout = () => {
                               {record.data.notes && <div style={{ color: theme.muted, marginTop: '4px', fontStyle: 'italic' }}>"{record.data.notes}"</div>}
                             </div>
                             {(isLead || canScouterEdit) && (
-                              <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
                                 {isLead && status !== 'approved' && (
                                   <button type="button" onClick={() => updateApprovalStatus(record, 'approved')} style={{ padding: '5px 10px', borderRadius: '6px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Approve</button>
                                 )}
