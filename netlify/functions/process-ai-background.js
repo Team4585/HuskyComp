@@ -146,9 +146,10 @@ Provide a thorough strategic analysis and a complete ranked picklist for Team 45
 Weigh Composite Strength, OPR, CCWM, DPR, Trend, Schedule Flags, and internal scouter ratings/notes together. When internal scouting averages are 0 that means that that team has not been scouted yet, rely on Composite, OPR, CCWM, DPR, Trend, and TBA record.
 However, prioritize internal scouting data first. 
 Identify optimal first picks, optimal second-pick defensive/support bots (low DPR or strong scouter defense + positive CCWM; in FRC, defensive/support bots are typically second picks), underrated sleepers, and deceptive/schedule-carried/underperforming teams to avoid.
+Additionally, always use qualitative data as something in tandem with quantatative, never as a backup. Use scouting notes and the like in order to make picklist and report.
 
 CRITICAL REQUIREMENTS:
-1. "report" MUST be a real, detailed multi-sentence strategic breakdown citing specific team numbers from the event above along with notes on each. It should be easy to read, yet have high depth of strategy. Never use the word 'should.' Write in matter-of-fact third person by stating how the options compare, what each pick adds, or what happens in each scenario. Use plain FRC terms (cycles, defense, climb, reliability)—not fancy words.
+1. "report" MUST be a real, detailed multi-sentence strategic breakdown citing specific team numbers from the event above along with notes on each. It should be easy to read, yet have high depth of strategy. Never use the word 'should.' Write in matter-of-fact third person by stating how the options compare, what each pick adds, or what happens in each scenario. Use plain FRC terms (cycles, defense, climb, reliability)—not fancy words. Do not use stats unless necessary for a point(no filler stats)
 2. "recommended_order" MUST include ALL ${expectedTeams.length} teams from the list above, ranked from #1 best pick to #${expectedTeams.length} worst pick. Do NOT omit teams and do NOT include 4585.
 3. Return strictly valid double-quoted JSON matching these keys:
 {
