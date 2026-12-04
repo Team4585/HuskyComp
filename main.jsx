@@ -76,6 +76,23 @@ const theme = { green: '#22C55E', bg: '#0F172A', card: '#1E293B', text: '#F8FAFC
 const styles = {
   container: { backgroundColor: theme.bg, minHeight: '100vh', padding: '16px', color: theme.text, fontFamily: 'sans-serif', boxSizing: 'border-box' },
   card: { backgroundColor: theme.card, borderRadius: '16px', padding: '20px', marginBottom: '16px', border: `1px solid ${theme.border}`, boxSizing: 'border-box' },
+  tile: (accentColor, disabled = false) => ({
+    backgroundColor: theme.card,
+    borderRadius: '14px',
+    padding: '14px',
+    border: `1px solid ${theme.border}`,
+    borderLeft: `4px solid ${disabled ? theme.border : accentColor}`,
+    textAlign: 'left',
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? 0.55 : 1,
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    gap: '6px',
+    width: '100%',
+    boxSizing: 'border-box',
+    color: theme.text
+  }),
   input: { width: '100%', padding: '12px', borderRadius: '10px', border: `1px solid ${theme.border}`, backgroundColor: '#0F172A', color: 'white', fontSize: '16px', outline: 'none', boxSizing: 'border-box' },
   btn: { width: '100%', padding: '16px', borderRadius: '12px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontWeight: '900', fontSize: '16px', cursor: 'pointer', boxSizing: 'border-box' },
   btnOutline: { width: '100%', padding: '16px', borderRadius: '12px', border: `2px solid ${theme.green}`, backgroundColor: 'transparent', color: theme.green, fontWeight: '900', fontSize: '16px', cursor: 'pointer', boxSizing: 'border-box' },
@@ -812,6 +829,10 @@ const HuskyScout = () => {
     return list;
   }, [matches, eventAssignments, currentUser, history, resolvedEvent]);
 
+  const nextAssignedMatch = useMemo(() => {
+    return myAssignedMatches.find(m => m.status === 'todo') || null;
+  }, [myAssignedMatches]);
+
   const assignmentScheduleRows = useMemo(() => {
     return matches.map(tbaMatch => {
       const num = tbaMatch.match_number;
@@ -890,6 +911,9 @@ const HuskyScout = () => {
     if (isLead) return history;
     return history.filter(h => h.scouter === currentUser && h.dateString === todayStr);
   }, [history, isLead, currentUser, todayStr]);
+
+  const visibleMatchCount = useMemo(() => visibleHistory.filter(h => h.type === 'match').length, [visibleHistory]);
+  const visiblePitCount = useMemo(() => visibleHistory.filter(h => h.type === 'pit').length, [visibleHistory]);
 
   const scoutedEventsInHistory = useMemo(() => {
     const set = new Set();
@@ -1387,33 +1411,31 @@ const HuskyScout = () => {
 
   return (
     <div style={styles.container}>
-      <header style={{ textAlign: 'center', marginBottom: '20px' }}>
-        <h1 style={{ fontSize: '24px', fontWeight: '900', margin: 0 }}>HUSKY<span style={{ color: theme.green }}>SCOUT</span></h1>
-        <p style={{ margin: '5px 0 0 0', fontSize: '12px', color: theme.muted }}>
-          Active: {currentUser}
-          {isLead && (
-            <span style={{
-              padding: '2px 6px',
-              borderRadius: '4px',
-              fontSize: '10px',
-              fontWeight: 'bold',
-              backgroundColor: '#8B5CF6',
-              color: 'white',
-              marginLeft: '6px'
-            }}>
-              LEAD
-            </span>
-          )}
-          {' '}| <span onClick={handleLogout} style={{ color: '#EF4444', cursor: 'pointer', textDecoration: 'underline' }}>Logout</span>
-        </p>
-        <div style={{ marginTop: '8px', fontSize: '12px', fontWeight: 'bold', color: isOnline ? theme.green : '#F59E0B' }}>
-          {isOnline ? 'ONLINE MODE' : 'OFFLINE MODE'}
+      <header style={{ maxWidth: '500px', margin: '0 auto 14px auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <h1 style={{ fontSize: '20px', fontWeight: '900', margin: 0, letterSpacing: '0.5px' }}>
+            HUSKY<span style={{ color: theme.green }}>SCOUT</span>
+          </h1>
+          <div style={{ fontSize: '12px', color: theme.muted, marginTop: '2px' }}>
+            {currentUser} · <span onClick={handleLogout} style={{ color: theme.red, cursor: 'pointer', fontWeight: '600' }}>Logout</span>
+          </div>
+        </div>
+        <div style={{
+          padding: '5px 10px',
+          borderRadius: '999px',
+          fontSize: '11px',
+          fontWeight: '800',
+          backgroundColor: isOnline ? '#22C55E22' : '#F59E0B22',
+          color: isOnline ? theme.green : '#F59E0B',
+          border: `1px solid ${isOnline ? '#22C55E55' : '#F59E0B55'}`
+        }}>
+          ● {isOnline ? 'ONLINE' : 'OFFLINE'}
         </div>
       </header>
 
       <main style={{ maxWidth: '500px', margin: '0 auto' }}>
         {unsyncedCount > 0 && (
-          <div style={{ ...styles.card, border: '1px solid #F59E0B', textAlign: 'center', padding: '12px', marginBottom: '16px' }}>
+          <div style={{ ...styles.card, border: '1px solid #F59E0B', textAlign: 'center', padding: '12px', marginBottom: '12px' }}>
             <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#F59E0B' }}>{unsyncedCount} DATA SAVED ON DEVICE</span>
             {isOnline && db && (
               <button onClick={pushUnsyncedDataAndClearTest} style={{ ...styles.btn, marginTop: '8px', padding: '10px', fontSize: '12px', backgroundColor: '#F59E0B', color: 'black' }}>
@@ -1424,92 +1446,231 @@ const HuskyScout = () => {
         )}
 
         {view === 'menu' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-            <div style={styles.card}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <label style={{ fontSize: '10px', color: theme.green, fontWeight: '800' }}>ACTIVE EVENT</label>
-                {isLead && (
-                  <label style={{ fontSize: '10px', color: theme.muted, display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={globalSettings.manualEventMode}
-                      onChange={e => updateGlobalSettings({ manualEventMode: e.target.checked, manualEventKey: '' }, true)}
-                      style={{ accentColor: theme.green }}
-                    />
-                    Manual
-                  </label>
-                )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ ...styles.card, marginBottom: 0, padding: '14px 16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '10px', color: theme.muted, fontWeight: '800', letterSpacing: '0.5px' }}>ACTIVE EVENT</div>
+                  <div style={{ fontSize: '14px', fontWeight: '800', color: theme.text, marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {activeEventDetails ? activeEventDetails.name : (activeEventKey || 'Test Event')}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  <span style={{
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    fontSize: '10px',
+                    fontWeight: '800',
+                    backgroundColor: appMode === 'active' ? '#22C55E22' : (appMode === 'preevent' ? '#3B82F622' : '#F59E0B22'),
+                    color: appMode === 'active' ? theme.green : (appMode === 'preevent' ? '#3B82F6' : '#F59E0B'),
+                    border: `1px solid ${appMode === 'active' ? '#22C55E55' : (appMode === 'preevent' ? '#3B82F655' : '#F59E0B55')}`
+                  }}>
+                    {appMode === 'test' && 'TEST MODE'}
+                    {appMode === 'preevent' && 'PRE-EVENT'}
+                    {appMode === 'active' && 'ACTIVE'}
+                  </span>
+                  {isLead && (
+                    <label style={{ fontSize: '11px', color: theme.muted, display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={globalSettings.manualEventMode}
+                        onChange={e => updateGlobalSettings({ manualEventMode: e.target.checked, manualEventKey: '' }, true)}
+                        style={{ accentColor: theme.green }}
+                      />
+                      Manual
+                    </label>
+                  )}
+                </div>
               </div>
 
-              {isLead && globalSettings.manualEventMode ? (
+              {isLead && globalSettings.manualEventMode && (
                 <input
-                  style={styles.input}
+                  style={{ ...styles.input, marginTop: '10px', padding: '10px 12px', fontSize: '14px' }}
                   placeholder="Event Code (e.g. 2026utwv)"
                   value={globalSettings.manualEventKey}
                   onChange={e => updateGlobalSettings({ manualEventKey: e.target.value })}
                 />
-              ) : (
-                <input
-                  style={{ ...styles.input, backgroundColor: '#0F172A', color: theme.muted, cursor: 'not-allowed', border: `1px solid ${theme.border}` }}
-                  value={activeEventDetails ? activeEventDetails.name : (activeEventKey || 'No active event detected')}
-                  readOnly
-                />
               )}
 
-              <div style={{ marginTop: '10px', fontSize: '12px', fontWeight: 'bold', textAlign: 'center' }}>
-                {appMode === 'test' && <span style={{ color: '#F59E0B' }}>TEST MODE (Data auto-deletes)</span>}
-                {appMode === 'preevent' && <span style={{ color: '#3B82F6' }}>PRE-EVENT MODE (Pit scout only)</span>}
-                {appMode === 'active' && <span style={{ color: theme.green }}>EVENT ACTIVE</span>}
-              </div>
-
               {tbaError && (
-                <div style={{ marginTop: '8px', fontSize: '11px', color: theme.red, textAlign: 'center', fontWeight: 'bold' }}>
+                <div style={{ marginTop: '8px', fontSize: '11px', color: theme.red, fontWeight: 'bold' }}>
                   TBA: {tbaError}
                 </div>
               )}
             </div>
 
-            {isLead && (
-              <button
-                onClick={() => setView('approvals')}
-                style={{
-                  ...styles.btn,
-                  backgroundColor: pendingApprovals.length > 0 ? '#F59E0B' : '#334155',
-                  color: pendingApprovals.length > 0 ? '#000' : 'white'
-                }}
-              >
-                SCOUTER DATA APPROVALS ({pendingApprovals.length} Pending)
-              </button>
+            {nextAssignedMatch && (
+              <div style={{
+                ...styles.card,
+                marginBottom: 0,
+                padding: '14px 16px',
+                border: `1px solid ${nextAssignedMatch.alliance === 'red' ? '#EF444466' : '#3B82F666'}`,
+                borderLeft: `4px solid ${nextAssignedMatch.alliance === 'red' ? theme.red : '#3B82F6'}`,
+                backgroundColor: '#162032'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                  <span style={{ fontSize: '10px', fontWeight: '900', color: '#38BDF8', letterSpacing: '0.5px' }}>NEXT ASSIGNED MATCH</span>
+                  <span
+                    onClick={() => setView('myAssignments')}
+                    style={{ fontSize: '11px', color: theme.muted, cursor: 'pointer', fontWeight: '700' }}
+                  >
+                    All Assigned ({myAssignedMatches.length}) ›
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                  <div>
+                    <div style={{ fontSize: '17px', fontWeight: '900' }}>
+                      QM {nextAssignedMatch.matchNumber} · <span style={{ color: nextAssignedMatch.alliance === 'red' ? theme.red : '#3B82F6' }}>{nextAssignedMatch.slotLabel}</span>
+                    </div>
+                    <div style={{ fontSize: '13px', color: theme.muted, marginTop: '2px', fontWeight: '600' }}>
+                      Team {nextAssignedMatch.team || 'TBD'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={appMode === 'preevent'}
+                    onClick={() => {
+                      setEditingRecord(null);
+                      setStationSlot(nextAssignedMatch.slot);
+                      setMatchData({ ...emptyMatch, match: String(nextAssignedMatch.matchNumber), team: nextAssignedMatch.team || '' });
+                      setView('match');
+                    }}
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: appMode === 'preevent' ? '#334155' : theme.green,
+                      color: appMode === 'preevent' ? theme.muted : '#052e16',
+                      fontWeight: '900',
+                      fontSize: '13px',
+                      cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer',
+                      flexShrink: 0
+                    }}
+                  >
+                    Scout Now →
+                  </button>
+                </div>
+              </div>
             )}
 
             <button
-              onClick={() => setView('myAssignments')}
-              style={{ ...styles.btn, backgroundColor: '#0EA5E9', color: 'white' }}
+              onClick={() => { if (appMode !== 'preevent') { setEditingRecord(null); setView('match'); } }}
+              disabled={appMode === 'preevent'}
+              style={{
+                ...styles.btn,
+                padding: '16px',
+                backgroundColor: appMode === 'preevent' ? '#334155' : theme.green,
+                color: appMode === 'preevent' ? theme.muted : '#052e16',
+                cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer'
+              }}
             >
-              MY ASSIGNED MATCHES ({myAssignedMatches.filter(m => m.status === 'todo').length} Upcoming)
+              {appMode === 'preevent' ? 'MATCH SCOUTING (LOCKED)' : '+ MATCH SCOUTING'}
             </button>
 
-            <button onClick={() => { if (appMode !== 'preevent') { setEditingRecord(null); setView('match'); } }} disabled={appMode === 'preevent'} style={{ ...styles.btn, backgroundColor: appMode === 'preevent' ? '#334155' : theme.green, color: appMode === 'preevent' ? theme.muted : '#052e16', cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer' }}>
-              {appMode === 'preevent' ? 'MATCH SCOUTING (LOCKED)' : 'MATCH SCOUTING'}
-            </button>
-            <button onClick={() => { setEditingRecord(null); setView('pit'); }} style={{ ...styles.btn, backgroundColor: '#3B82F6', color: 'white' }}>PIT SCOUTING</button>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => { setEditingRecord(null); setView('pit'); }}
+                style={styles.tile('#3B82F6')}
+              >
+                <div style={{ fontSize: '14px', fontWeight: '900' }}>PIT SCOUTING</div>
+                <div style={{ fontSize: '11px', color: theme.muted }}>Robot specs & photos</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('ourMatches')}
+                style={styles.tile('#EC4899')}
+              >
+                <div style={{ fontSize: '14px', fontWeight: '900' }}>4585 MATCHES</div>
+                <div style={{ fontSize: '11px', color: theme.muted }}>
+                  {ourMatches.length > 0 ? `${ourMatches.length} Matches (QM ${ourMatches[0].match_number}+)` : 'No matches loaded'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('history')}
+                style={styles.tile(theme.green)}
+              >
+                <div style={{ fontSize: '14px', fontWeight: '900' }}>{isLead ? 'ARCHIVE' : 'MY SUBMISSIONS'}</div>
+                <div style={{ fontSize: '11px', color: theme.muted }}>
+                  {visibleMatchCount}M · {visiblePitCount}P{isLead ? ` (${scoutedEventsInHistory.length} Events)` : ' today'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('myAssignments')}
+                style={styles.tile('#0EA5E9')}
+              >
+                <div style={{ fontSize: '14px', fontWeight: '900' }}>MY ASSIGNED</div>
+                <div style={{ fontSize: '11px', color: theme.muted }}>
+                  {myAssignedMatches.filter(m => m.status === 'todo').length} Upcoming · {myAssignedMatches.filter(m => m.status !== 'todo').length} Done
+                </div>
+              </button>
+            </div>
 
             {isLead && (
-              <button onClick={() => setView('assignments')} style={{ ...styles.btn, backgroundColor: '#6366F1', color: 'white' }}>
-                ASSIGN SCOUTERS & COVERAGE
+              <button
+                type="button"
+                onClick={() => setView('approvals')}
+                style={pendingApprovals.length > 0 ? {
+                  ...styles.btn,
+                  padding: '14px 16px',
+                  backgroundColor: '#F59E0B',
+                  color: '#000',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                } : {
+                  ...styles.tile('#F59E0B'),
+                  flexDirection: 'row',
+                  alignItems: 'center'
+                }}
+              >
+                <span style={{ fontSize: '14px', fontWeight: '900' }}>DATA APPROVALS</span>
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: '800',
+                  padding: '4px 8px',
+                  borderRadius: '999px',
+                  backgroundColor: pendingApprovals.length > 0 ? '#00000022' : '#0F172A',
+                  color: pendingApprovals.length > 0 ? '#000' : theme.muted
+                }}>
+                  {pendingApprovals.length} Pending
+                </span>
               </button>
             )}
 
             {isLead && (
-              <button onClick={() => { if (appMode !== 'preevent') setView('picklist'); }} disabled={appMode === 'preevent'} style={{ ...styles.btn, backgroundColor: appMode === 'preevent' ? '#334155' : '#8B5CF6', color: appMode === 'preevent' ? theme.muted : 'white', cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer' }}>
-                {appMode === 'preevent' ? 'ALLIANCE PICKLIST (LOCKED)' : 'ALLIANCE PICKLIST'}
-              </button>
-            )}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => setView('assignments')}
+                  style={styles.tile('#6366F1')}
+                >
+                  <div style={{ fontSize: '14px', fontWeight: '900' }}>ASSIGN & COVERAGE</div>
+                  <div style={{ fontSize: '11px', color: theme.muted }}>
+                    {matches.length > 0 ? `${coverageSummary.approved}/${coverageSummary.total} Approved` : 'No schedule'}
+                  </div>
+                </button>
 
-            <button onClick={() => setView('ourMatches')} style={{ ...styles.btn, backgroundColor: '#EC4899', color: 'white' }}>OUR MATCHES (4585)</button>
-            <button onClick={() => setView('history')} style={styles.btnOutline}>
-              {isLead ? `VIEW ARCHIVE (${scoutedEventsInHistory.length} Events)` : `MY SUBMISSIONS (${visibleHistory.length})`}
-            </button>
+                <button
+                  type="button"
+                  onClick={() => { if (appMode !== 'preevent') setView('picklist'); }}
+                  disabled={appMode === 'preevent'}
+                  style={styles.tile('#8B5CF6', appMode === 'preevent')}
+                >
+                  <div style={{ fontSize: '14px', fontWeight: '900' }}>
+                    {appMode === 'preevent' ? 'PICKLIST (LOCKED)' : 'ALLIANCE PICKLIST'}
+                  </div>
+                  <div style={{ fontSize: '11px', color: theme.muted }}>
+                    {picklist.length} Teams · AI Ready
+                  </div>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -1564,7 +1725,7 @@ const HuskyScout = () => {
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '15px' }}>
               <button onClick={() => setView('menu')} style={{ background: 'none', border: 'none', color: theme.muted, cursor: 'pointer' }}>← Back</button>
-              <span style={{ fontWeight: 'bold', color: '#6366F1' }}>ASSIGN SCOUTERS & COVERAGE</span>
+              <span style={{ fontWeight: 'bold', color: '#6366F1' }}>ASSIGN & COVERAGE</span>
             </div>
 
             {matches.length === 0 ? (
@@ -1682,11 +1843,11 @@ const HuskyScout = () => {
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '15px' }}>
               <button onClick={() => { setConfirmDeleteId(null); setView('menu'); }} style={{ background: 'none', border: 'none', color: theme.muted, cursor: 'pointer' }}>← Back</button>
-              <span style={{ fontWeight: 'bold', color: '#F59E0B' }}>SCOUTER DATA APPROVALS</span>
+              <span style={{ fontWeight: 'bold', color: '#F59E0B' }}>DATA APPROVALS</span>
             </div>
 
             {groupedPendingApprovals.length === 0 ? (
-              <div style={{ ...styles.card, textAlign: 'center', color: theme.muted }}>No pending scouter submissions to review.</div>
+              <div style={{ ...styles.card, textAlign: 'center', color: theme.muted }}>No pending submissions to review.</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {groupedPendingApprovals.map(([scouterName, records]) => (
