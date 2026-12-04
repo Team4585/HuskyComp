@@ -13,7 +13,15 @@ const extractBracketArray = (text, key) => {
     .filter(Boolean);
 };
 
-const extractStructuredAi = (raw) => {
+const tryParseJsonObject = (str) => {
+  try {
+    const obj = JSON.parse(str);
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj;
+  } catch (e) {}
+  return null;
+};
+
+const extractStructuredAi = (raw, allowRegexFallback = true) => {
   if (!raw || typeof raw !== 'string') return null;
   const cleaned = raw
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
@@ -21,22 +29,14 @@ const extractStructuredAi = (raw) => {
     .replace(/```/g, '')
     .trim();
 
-  const tryParse = (str) => {
-    try {
-      const obj = JSON.parse(str);
-      if (obj && typeof obj === 'object') return obj;
-    } catch (e) {}
-    return null;
-  };
-
-  let parsed = tryParse(cleaned);
+  let parsed = tryParseJsonObject(cleaned);
   if (parsed) return parsed;
 
   const firstBrace = cleaned.indexOf('{');
   const lastBrace = cleaned.lastIndexOf('}');
   if (firstBrace !== -1 && lastBrace > firstBrace) {
     const slice = cleaned.slice(firstBrace, lastBrace + 1);
-    parsed = tryParse(slice);
+    parsed = tryParseJsonObject(slice);
     if (parsed) return parsed;
 
     const normalizedQuotes = slice
@@ -47,9 +47,11 @@ const extractStructuredAi = (raw) => {
       .replace(/'\s*([,\]])/g, '"$1')
       .replace(/,\s*([}\]])/g, '$1');
 
-    parsed = tryParse(normalizedQuotes);
+    parsed = tryParseJsonObject(normalizedQuotes);
     if (parsed) return parsed;
   }
+
+  if (!allowRegexFallback) return null;
 
   const hasOrderKey = /['"]recommended_order['"]\s*:/i.test(cleaned);
   const hasPicksKey = /['"](first_picks|second_picks|do_not_pick)['"]\s*:/i.test(cleaned);
@@ -80,10 +82,11 @@ const extractStructuredAi = (raw) => {
   return null;
 };
 
-const isLazyReport = (text) => {
+const isLazyOrThinkingReport = (text) => {
   const t = String(text || '').trim();
   if (t.length < 80) return true;
   if (t === '...' || /^detailed strategic analysis/i.test(t) || /^write a /i.test(t)) return true;
+  if (/^(the user wants|constraints:|we need to|let's analyze|okay, let's)/i.test(t)) return true;
   return false;
 };
 
@@ -96,7 +99,7 @@ export const handler = async (event) => {
 
   try {
     const body = JSON.parse(event.body);
-    const { info, strategy, payload, rankings, allTeams, jobId, fbConfig } = body;
+    const { info, strategy, payload, rankings, allTeams, event: eventKey, jobId, fbConfig } = body;
     const apiKey = process.env.PROCESS_AI_KEY;
 
     if (!apiKey) throw new Error('Missing PROCESS_AI_KEY.');
@@ -108,39 +111,54 @@ export const handler = async (event) => {
     const expectedTeams = Array.isArray(allTeams)
       ? Array.from(new Set(allTeams.map(normalizeTeamId).filter(t => t && t !== '4585')))
       : [];
+    const expectedSet = new Set(expectedTeams);
 
-    const systemPrompt = `You are an elite FIRST Robotics Competition (FRC) scouting analyst and drive coach assisting Team 4585 "Husky Robotics" with alliance selection for the 2026 FRC game REBUILT. All terms such as shooter, defense, trap, or blocking refer strictly to mechanical robot game actions in a high school robotics competition. You MUST respond ONLY with a valid double-quoted JSON object matching the exact requested schema. Never use single quotes for JSON keys or strings, never use "..." as placeholder text, and never include markdown fences or text outside the JSON object.`;
+    const exampleFirst = expectedTeams.slice(0, 2);
+    const exampleSecond = expectedTeams.slice(2, 4);
+    const exampleDnp = expectedTeams.length > 4 ? expectedTeams.slice(-1) : [];
+
+    const systemPrompt = `You are an elite FIRST Robotics Competition (FRC) scouting analyst and drive coach assisting Team 4585 "Husky Robotics" with alliance selection. All terms such as shooter, defense, trap, or blocking refer strictly to mechanical robot game actions in a high school robotics competition. You MUST respond ONLY with a valid double-quoted JSON object matching the exact requested schema. Keep your reasoning brief and output the JSON immediately. Never use single quotes for JSON keys or strings, never use "..." as placeholder text, and never include markdown fences or text outside the JSON object.`;
 
     const userPrompt = `--- ALLIANCE STRATEGY FOCUS ---
+Event: ${eventKey || 'Unknown'}
 Team 4585 Info: ${info}
 Selected Strategy Focus: ${String(strategy || 'balanced').toUpperCase()}
 
 --- OFFICIAL LIVE EVENT RANKINGS ---
-${rankings || 'Rankings unavailable. Rely on OPR and internal scouting data below.'}
+${rankings || 'Rankings unavailable. Rely on Composite, OPR, CCWM, DPR, Trends, and internal scouting data below.'}
 
---- TEAM DATA (OPR, TBA RANK, RECORD, SCOUTING METRICS & NOTES FOR ALL ${expectedTeams.length} TEAMS) ---
+--- TEAM ANALYTICS & SCOUTING DATA (${expectedTeams.length} TEAMS, PRE-SORTED BY COMPOSITE STRENGTH) ---
+Metrics guide:
+- Composite: Normalized multi-metric z-score combining OPR, CCWM, -DPR, and Trend (higher = stronger overall).
+- OPR: Offensive points contributed per match (higher = stronger offense).
+- CCWM: Winning margin contribution (higher = helps win; if OPR is high but CCWM is low or negative, the team commits costly fouls or hurts partners).
+- DPR: Defensive rating / points allowed (LOWER DPR = better defense).
+- Trend(Last3): Last-3-match alliance score change vs earlier matches (+ improving/fixed, - breaking/declining).
+- Flag: [Schedule-Carried] = TBA Rank much higher than OPR Rank; [Underrated] = OPR Rank much higher than TBA Rank.
+
 ${payload}
 
 --- INSTRUCTIONS ---
 Provide a thorough strategic analysis and a complete ranked picklist for Team 4585 based on the specified focus.
-Use OPR, TBA win-loss record, TBA rank, AND internal scouting metrics/notes together. When internal scouting averages are 0, rely heavily on OPR, TBA rank, and W-L-T record.
-Identify optimal first picks, optimal second-pick support/blocking bots (in REBUILT, defensive bots are usually second picks), and underperforming/deceptive teams to avoid.
+Weigh Composite Strength, OPR, CCWM, DPR, Trend, Schedule Flags, and internal scouter ratings/notes together. When internal scouting averages are 0, rely on Composite, OPR, CCWM, DPR, Trend, and TBA record.
+Identify optimal first picks, optimal second-pick defensive/support bots (low DPR or strong scouter defense + positive CCWM; in FRC, defensive/support bots are typically second picks), underrated sleepers, and deceptive/schedule-carried/underperforming teams to avoid.
 
 CRITICAL REQUIREMENTS:
-1. "report" MUST be a real, detailed multi-sentence strategic breakdown citing specific team numbers, OPRs, records, and scouting traits (never "..." or placeholder text).
+1. "report" MUST be a real, detailed multi-sentence strategic breakdown citing specific team numbers from the event above along with their OPR, CCWM, DPR, Trend, records, and scouting traits (never "..." or placeholder text).
 2. "recommended_order" MUST include ALL ${expectedTeams.length} teams from the list above, ranked from #1 best pick to #${expectedTeams.length} worst pick. Do NOT omit teams and do NOT include 4585.
 3. Return strictly valid double-quoted JSON matching these keys:
 {
   "report": "Full strategic analysis text here",
-  "recommended_order": ["Team#", "Team#", "Team#"],
-  "first_picks": ["Team#", "Team#"],
-  "second_picks": ["Team#", "Team#"],
-  "do_not_pick": ["Team#"]
+  "recommended_order": ${JSON.stringify(expectedTeams.slice(0, 3))},
+  "first_picks": ${JSON.stringify(exampleFirst)},
+  "second_picks": ${JSON.stringify(exampleSecond)},
+  "do_not_pick": ${JSON.stringify(exampleDnp)}
 }`;
 
     let bestParsed = null;
     let bestRawFallback = '';
     let lastDebugInfo = '';
+    let includeReasoningConfig = true;
 
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) await sleep(1500);
@@ -151,9 +169,13 @@ CRITICAL REQUIREMENTS:
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt }
         ],
-        max_tokens: 8192,
+        max_tokens: 16384,
         temperature: 0.3
       };
+
+      if (includeReasoningConfig) {
+        requestBody.reasoning = { effort: 'low', exclude: true };
+      }
 
       if (attempt === 0) {
         requestBody.response_format = { type: 'json_object' };
@@ -173,6 +195,9 @@ CRITICAL REQUIREMENTS:
       if (!response.ok) {
         const errBody = await response.text();
         lastDebugInfo = `HTTP ${response.status}: ${errBody}`;
+        if (response.status === 400 && /reasoning/i.test(errBody)) {
+          includeReasoningConfig = false;
+        }
         continue;
       }
 
@@ -188,20 +213,32 @@ CRITICAL REQUIREMENTS:
 
       lastDebugInfo = `model=${data.model || 'unknown'}, finish=${choice?.finish_reason || 'none'}`;
       const candidateRaw = contentText || reasoningText;
-      const candidate = extractStructuredAi(contentText) || extractStructuredAi(reasoningText);
+
+      let candidate = extractStructuredAi(contentText, true);
+      if (!candidate && choice?.finish_reason !== 'length') {
+        const reasoningCandidate = extractStructuredAi(reasoningText, false);
+        if (
+          reasoningCandidate &&
+          typeof reasoningCandidate.report === 'string' &&
+          Array.isArray(reasoningCandidate.recommended_order) &&
+          reasoningCandidate.recommended_order.length > 0
+        ) {
+          candidate = reasoningCandidate;
+        }
+      }
 
       if (candidate && typeof candidate === 'object') {
         const cleanCandReport = String(candidate.report || '')
           .replace(/['"]\s*,\s*['"]recommended_order['"][\s\S]*$/i, '')
           .trim();
         const candOrder = Array.isArray(candidate.recommended_order)
-          ? candidate.recommended_order.map(normalizeTeamId).filter(t => t && t !== '4585')
+          ? candidate.recommended_order.map(normalizeTeamId).filter(t => t && t !== '4585' && (expectedSet.size === 0 || expectedSet.has(t)))
           : [];
 
-        const lazy = isLazyReport(cleanCandReport);
+        const lazy = isLazyOrThinkingReport(cleanCandReport);
         const tooFewTeams = expectedTeams.length >= 10 && candOrder.length < Math.floor(expectedTeams.length / 2);
 
-        if (!bestParsed || (!lazy && isLazyReport(bestParsed.report)) || candOrder.length > (bestParsed.recommended_order?.length || 0)) {
+        if (!lazy && (!bestParsed || isLazyOrThinkingReport(bestParsed.report) || candOrder.length > (bestParsed.recommended_order?.length || 0))) {
           bestParsed = candidate;
           bestRawFallback = candidateRaw;
         }
@@ -219,7 +256,7 @@ CRITICAL REQUIREMENTS:
     const seen = new Set();
     const fullOrder = [];
     rawOrder.forEach(t => {
-      if (t && t !== '4585' && !seen.has(t)) {
+      if (t && t !== '4585' && (expectedSet.size === 0 || expectedSet.has(t)) && !seen.has(t)) {
         seen.add(t);
         fullOrder.push(t);
       }
@@ -233,7 +270,7 @@ CRITICAL REQUIREMENTS:
 
     const cleanCategoryList = (arr) => (
       Array.isArray(arr)
-        ? Array.from(new Set(arr.map(normalizeTeamId).filter(t => t && t !== '4585')))
+        ? Array.from(new Set(arr.map(normalizeTeamId).filter(t => t && t !== '4585' && (expectedSet.size === 0 || expectedSet.has(t)))))
         : []
     );
 
@@ -241,8 +278,8 @@ CRITICAL REQUIREMENTS:
       .replace(/['"]\s*,\s*['"]recommended_order['"][\s\S]*$/i, '')
       .trim();
 
-    if (isLazyReport(cleanReport)) {
-      throw new Error(`AI returned an empty or placeholder summary (${lastDebugInfo}). Please try again.`);
+    if (isLazyOrThinkingReport(cleanReport)) {
+      throw new Error(`AI returned an empty or thinking-only summary (${lastDebugInfo}). Please try again.`);
     }
 
     await setDoc(jobRef, {

@@ -50,6 +50,32 @@ const getAllianceTeams = (match, alliance) => {
   return raw.map(t => String(t).replace(/^frc/, '').trim()).filter(Boolean);
 };
 
+const normalizeTbaMetricMap = (rawObj) => {
+  const out = {};
+  if (!rawObj || typeof rawObj !== 'object') return out;
+  Object.keys(rawObj).forEach(k => {
+    const val = Number(rawObj[k]);
+    if (!Number.isNaN(val)) {
+      out[String(k.replace(/^frc/, '')).trim()] = parseFloat(val.toFixed(1));
+    }
+  });
+  return out;
+};
+
+const computeZScores = (valuesByTeam) => {
+  const keys = Object.keys(valuesByTeam);
+  if (keys.length === 0) return {};
+  const vals = keys.map(k => valuesByTeam[k]);
+  const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const variance = vals.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / vals.length;
+  const std = Math.sqrt(variance);
+  const out = {};
+  keys.forEach(k => {
+    out[k] = std > 0.001 ? (valuesByTeam[k] - mean) / std : 0;
+  });
+  return out;
+};
+
 const CONFIG = {
   APPROVED_NAMES: parseNameList(getEnv('APPROVED_NAMES')),
   LEAD_NAMES: parseNameList(getEnv('LEAD_NAMES')),
@@ -209,6 +235,8 @@ const HuskyScout = () => {
 
   const [matches, setMatches] = useState([]);
   const [oprs, setOprs] = useState({});
+  const [dprs, setDprs] = useState({});
+  const [ccwms, setCcwms] = useState({});
   const [rankings, setRankings] = useState([]);
   const [tbaError, setTbaError] = useState('');
   const [syncError, setSyncError] = useState('');
@@ -322,6 +350,8 @@ const HuskyScout = () => {
     setConfirmDeleteId(null);
     setMatches([]);
     setOprs({});
+    setDprs({});
+    setCcwms({});
     setRankings([]);
     setTbaError('');
   }, [resolvedEvent]);
@@ -722,6 +752,8 @@ const HuskyScout = () => {
     const cleanEvent = String(debouncedEvent || '').trim().toLowerCase();
     if (!cleanEvent || cleanEvent === 'test_event') {
       setOprs({});
+      setDprs({});
+      setCcwms({});
       return;
     }
 
@@ -729,7 +761,16 @@ const HuskyScout = () => {
     const fetchOprs = async () => {
       try {
         const cached = localStorage.getItem(`husky_scout_oprs_${cleanEvent}`);
-        if (cached && !cancelled) setOprs(JSON.parse(cached));
+        if (cached && !cancelled) {
+          const parsed = JSON.parse(cached);
+          if (parsed && parsed.oprs) {
+            setOprs(parsed.oprs || {});
+            setDprs(parsed.dprs || {});
+            setCcwms(parsed.ccwms || {});
+          } else if (parsed && typeof parsed === 'object') {
+            setOprs(parsed);
+          }
+        }
       } catch (e) {}
 
       if (!isOnline) return;
@@ -741,10 +782,13 @@ const HuskyScout = () => {
           if (cancelled || text.trim().startsWith('<')) return;
           const data = JSON.parse(text);
           if (data && data.oprs) {
-            const normalized = {};
-            Object.keys(data.oprs).forEach(k => normalized[String(k.replace(/^frc/, '')).trim()] = parseFloat(data.oprs[k].toFixed(1)));
-            setOprs(normalized);
-            safeSetStorage(`husky_scout_oprs_${cleanEvent}`, normalized);
+            const normOprs = normalizeTbaMetricMap(data.oprs);
+            const normDprs = normalizeTbaMetricMap(data.dprs);
+            const normCcwms = normalizeTbaMetricMap(data.ccwms);
+            setOprs(normOprs);
+            setDprs(normDprs);
+            setCcwms(normCcwms);
+            safeSetStorage(`husky_scout_oprs_${cleanEvent}`, { oprs: normOprs, dprs: normDprs, ccwms: normCcwms });
           }
         }
       } catch (e) {}
@@ -1000,6 +1044,85 @@ const HuskyScout = () => {
     }
   }, [resolvedEvent, history, matches, customOrders, currentAi, showDefaultStats]);
 
+  const universalTeamAnalytics = useMemo(() => {
+    const scoresByTeam = {};
+    matches.forEach(m => {
+      const redScore = m.alliances?.red?.score;
+      const blueScore = m.alliances?.blue?.score;
+      if (typeof redScore === 'number' && redScore >= 0) {
+        getAllianceTeams(m, 'red').forEach(t => {
+          if (!scoresByTeam[t]) scoresByTeam[t] = [];
+          scoresByTeam[t].push(redScore);
+        });
+      }
+      if (typeof blueScore === 'number' && blueScore >= 0) {
+        getAllianceTeams(m, 'blue').forEach(t => {
+          if (!scoresByTeam[t]) scoresByTeam[t] = [];
+          scoresByTeam[t].push(blueScore);
+        });
+      }
+    });
+
+    const oprSortedTeams = Object.keys(oprs).sort((a, b) => oprs[b] - oprs[a]);
+    const oprRankMap = {};
+    oprSortedTeams.forEach((t, idx) => { oprRankMap[t] = idx + 1; });
+
+    const oprZ = computeZScores(oprs);
+    const ccwmZ = computeZScores(ccwms);
+    const dprZ = computeZScores(dprs);
+
+    const trendMap = {};
+    Object.keys(scoresByTeam).forEach(t => {
+      const arr = scoresByTeam[t];
+      if (arr.length >= 4) {
+        const recent = arr.slice(-3);
+        const earlier = arr.slice(0, -3);
+        const recentAvg = recent.reduce((a, b) => a + b, 0) / recent.length;
+        const earlierAvg = earlier.reduce((a, b) => a + b, 0) / earlier.length;
+        trendMap[t] = parseFloat((recentAvg - earlierAvg).toFixed(1));
+      } else {
+        trendMap[t] = 0;
+      }
+    });
+    const trendZ = computeZScores(trendMap);
+
+    const out = {};
+    const allKnown = new Set([
+      ...Object.keys(oprs),
+      ...Object.keys(scoresByTeam),
+      ...picklist.map(p => String(p.team).trim())
+    ]);
+
+    allKnown.forEach(t => {
+      const tbaRankData = rankings.find(r => String(r.team_key).replace('frc', '') === t);
+      const tbaRank = tbaRankData ? tbaRankData.rank : null;
+      const oRank = oprRankMap[t] || null;
+      let scheduleFlag = 'Accurate';
+      if (tbaRank && oRank) {
+        if (oRank - tbaRank >= 8) scheduleFlag = 'Schedule-Carried';
+        else if (tbaRank - oRank >= 8) scheduleFlag = 'Underrated';
+      }
+      const hasOpr = oprs[t] !== undefined;
+      const composite = hasOpr
+        ? parseFloat(((0.45 * (oprZ[t] || 0)) + (0.35 * (ccwmZ[t] || 0)) - (0.10 * (dprZ[t] || 0)) + (0.10 * (trendZ[t] || 0))).toFixed(2))
+        : 0;
+
+      out[t] = {
+        opr: oprs[t],
+        dpr: dprs[t],
+        ccwm: ccwms[t],
+        oprRank: oRank,
+        tbaRank,
+        tbaRecord: tbaRankData?.record ? `${tbaRankData.record.wins}-${tbaRankData.record.losses}-${tbaRankData.record.ties}` : 'N/A',
+        trend: trendMap[t] || 0,
+        scheduleFlag,
+        composite
+      };
+    });
+
+    return out;
+  }, [matches, oprs, dprs, ccwms, rankings, picklist]);
+
   const moveTeam = async (index, direction) => {
     if (!isLead) return;
     const newIndex = direction === 'up' ? index - 1 : index + 1;
@@ -1052,7 +1175,15 @@ const HuskyScout = () => {
       const jobId = 'job_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
       const jobRef = doc(db, 'ai_jobs', jobId);
 
-      const payloadData = picklist.map((item, index) => {
+      const sortedForAi = [...picklist].sort((a, b) => {
+        const aStats = universalTeamAnalytics[a.team] || {};
+        const bStats = universalTeamAnalytics[b.team] || {};
+        const aScore = (aStats.composite || 0) + (a.hybrid > 0 ? a.hybrid / 25 : 0);
+        const bScore = (bStats.composite || 0) + (b.hybrid > 0 ? b.hybrid / 25 : 0);
+        return bScore - aScore;
+      });
+
+      const payloadData = sortedForAi.map((item, index) => {
         const teamHistory = history.filter(h => h.event === targetEvent && String(h.data.team).trim() === String(item.team).trim() && isRecordApproved(h));
         const pitRecords = teamHistory.filter(h => h.type === 'pit');
         const matchRecords = teamHistory.filter(h => h.type === 'match');
@@ -1060,12 +1191,17 @@ const HuskyScout = () => {
         const matchNotes = matchRecords.map(h => h.data.notes).filter(Boolean).join(' | ');
         const drivetrains = Array.from(new Set(pitRecords.map(h => h.data.drivetrain).filter(Boolean))).join(', ') || 'Unknown';
         const mechanisms = Array.from(new Set(pitRecords.map(h => h.data.mechanism).filter(Boolean))).join(', ') || 'Unknown';
-        const teamOpr = oprs[item.team] !== undefined ? oprs[item.team] : 'N/A';
-        const tbaRankData = rankings.find(r => String(r.team_key).replace('frc', '') === String(item.team));
-        const tbaRank = tbaRankData ? `#${tbaRankData.rank}` : 'N/A';
-        const tbaRecord = tbaRankData?.record ? `${tbaRankData.record.wins}-${tbaRankData.record.losses}-${tbaRankData.record.ties}` : 'N/A';
+        const stats = universalTeamAnalytics[item.team] || {};
+        const oprStr = stats.opr !== undefined ? stats.opr : 'N/A';
+        const ccwmStr = stats.ccwm !== undefined ? stats.ccwm : 'N/A';
+        const dprStr = stats.dpr !== undefined ? stats.dpr : 'N/A';
+        const oprRankStr = stats.oprRank ? `#${stats.oprRank}` : 'N/A';
+        const tbaRankStr = stats.tbaRank ? `#${stats.tbaRank}` : 'N/A';
+        const trendNum = stats.trend || 0;
+        const trendStr = trendNum > 0 ? `+${trendNum}` : `${trendNum}`;
+        const flagStr = stats.scheduleFlag || 'Accurate';
 
-        return `Current Order #${index + 1} - Team ${item.team}: OPR: ${teamOpr} | TBA Rank: ${tbaRank} (W-L-T: ${tbaRecord}) | Scouted Off Avg: ${item.avgOff}, Def Avg: ${item.avgDef}, Hybrid: ${item.hybrid} | Pits: [${drivetrains}, ${mechanisms}] | Notes: ${pitNotes} | ${matchNotes}`;
+        return `#${index + 1} - Team ${item.team} (Composite: ${stats.composite ?? 0}): OPR: ${oprStr} (OPR Rank: ${oprRankStr}) | CCWM: ${ccwmStr} | DPR: ${dprStr} | Trend(Last3): ${trendStr} | TBA Rank: ${tbaRankStr} (W-L-T: ${stats.tbaRecord || 'N/A'}) | Flag: [${flagStr}] | Scouted Off Avg: ${item.avgOff}, Def Avg: ${item.avgDef}, Hybrid: ${item.hybrid} | Pits: [${drivetrains}, ${mechanisms}] | Notes: ${pitNotes} | ${matchNotes}`;
       }).join('\n');
 
       const rankingsSummary = rankings && rankings.length > 0
@@ -1083,7 +1219,7 @@ const HuskyScout = () => {
           strategy: aiStrategy,
           payload: payloadData,
           rankings: rankingsSummary,
-          allTeams: picklist.map(p => String(p.team).trim())
+          allTeams: sortedForAi.map(p => String(p.team).trim())
         })
       });
 
@@ -2185,9 +2321,12 @@ const HuskyScout = () => {
                   const teamHistory = history.filter(h => h.event === resolvedEvent && String(h.data.team).trim() === String(item.team).trim() && isRecordApproved(h));
                   const pits = teamHistory.filter(h => h.type === 'pit');
                   const matchesFiltered = teamHistory.filter(h => h.type === 'match');
-                  const teamOpr = oprs[item.team] !== undefined ? oprs[item.team] : 'N/A';
+                  const stats = universalTeamAnalytics[item.team] || {};
+                  const teamOpr = stats.opr !== undefined ? stats.opr : 'N/A';
                   const tbaRankData = rankings.find(r => String(r.team_key).replace('frc', '') === String(item.team));
                   const tbaRank = tbaRankData ? tbaRankData.rank : 'N/A';
+                  const trendVal = stats.trend || 0;
+                  const trendText = trendVal > 0 ? `+${trendVal}` : `${trendVal}`;
                   const eventCats = teamCategories[resolvedEvent] || {};
                   const myCat = currentAi.previewOrder ? (currentAi.recommendedCategories[item.team] !== undefined ? currentAi.recommendedCategories[item.team] : eventCats[item.team]) : eventCats[item.team];
 
@@ -2219,6 +2358,10 @@ const HuskyScout = () => {
                       </div>
                       {isExpanded && (
                         <div style={{ borderTop: `1px solid ${theme.border}`, paddingTop: '10px', marginTop: '8px' }}>
+                          <div style={{ ...styles.subCard, padding: '8px', fontSize: '11px', marginBottom: '10px', color: theme.muted }}>
+                            <strong style={{ color: '#38BDF8' }}>TBA ANALYTICS:</strong>{' '}
+                            CCWM: {stats.ccwm ?? 'N/A'} | DPR: {stats.dpr ?? 'N/A'} | Trend: {trendText} | OPR Rank: {stats.oprRank ? `#${stats.oprRank}` : 'N/A'} ({stats.scheduleFlag || 'Accurate'})
+                          </div>
                           {pits.length > 0 ? (
                             <div style={{ marginBottom: '10px' }}>
                               <h4 style={{ margin: '0 0 6px 0', fontSize: '11px', color: '#3B82F6', fontWeight: '900' }}>PIT DATA</h4>
