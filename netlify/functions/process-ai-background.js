@@ -149,7 +149,7 @@ Identify optimal first picks, optimal second-pick defensive/support bots (low DP
 Additionally, always use qualitative data as something in tandem with quantatative, never as a backup. Use scouting notes and the like in order to make picklist and report.
 
 CRITICAL REQUIREMENTS:
-1. "report" MUST be a real, detailed multi-sentence strategic breakdown citing specific team numbers from the event above along with notes on each. It should be easy to read, yet have high depth of strategy. Never use the word 'should.' Write in matter-of-fact third person by stating how the options compare, what each pick adds, or what happens in each scenario. Use plain FRC terms (cycles, defense, climb, reliability)—not fancy words. Do not use stats unless necessary for a point(no filler stats)
+1. "report" MUST be a real, detailed multi-sentence strategic breakdown citing specific team numbers from the event above along with notes on each. It should be easy to read, yet have high depth of strategy. Never use the word 'should.' Write in matter-of-fact third person by stating how the options compare, what each pick adds, or what happens in each scenario. Use plain FRC terms (cycles, defense, climb, reliability)—not fancy words. Do not use stats unless necessary for a point(no filler stats). If there is a way to replace a stat with words, do it. Words are always better. 
 2. "recommended_order" MUST include ALL ${expectedTeams.length} teams from the list above, ranked from #1 best pick to #${expectedTeams.length} worst pick. Do NOT omit teams and do NOT include 4585.
 3. Return strictly valid double-quoted JSON matching these keys:
 {
