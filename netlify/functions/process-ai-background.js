@@ -166,7 +166,7 @@ CRITICAL REQUIREMENTS:
     let includeReasoningConfig = true;
 
     for (let attempt = 0; attempt < 3; attempt++) {
-      if (attempt > 0) await sleep(1500);
+      if (attempt > 0) await sleep(4500);
 
       await setDoc(jobRef, { status: `Running AI attempt ${attempt + 1}/3...` }, { merge: true });
 
