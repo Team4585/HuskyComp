@@ -103,10 +103,13 @@ export const handler = async (event) => {
     const apiKey = process.env.PROCESS_AI_KEY;
 
     if (!apiKey) throw new Error('Missing PROCESS_AI_KEY.');
+    if (!jobId || !fbConfig) throw new Error('Missing jobId or Firebase config.');
 
     const app = getApps().length === 0 ? initializeApp(fbConfig) : getApps()[0];
     const db = getFirestore(app);
     jobRef = doc(db, 'ai_jobs', jobId);
+
+    await setDoc(jobRef, { status: 'Starting AI analysis...' });
 
     const expectedTeams = Array.isArray(allTeams)
       ? Array.from(new Set(allTeams.map(normalizeTeamId).filter(t => t && t !== '4585')))
@@ -163,6 +166,8 @@ CRITICAL REQUIREMENTS:
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) await sleep(1500);
 
+      await setDoc(jobRef, { status: `Running AI attempt ${attempt + 1}/3...` }, { merge: true });
+
       const requestBody = {
         model: 'openrouter/free',
         messages: [
@@ -181,70 +186,82 @@ CRITICAL REQUIREMENTS:
         requestBody.response_format = { type: 'json_object' };
       }
 
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey.trim()}`,
-          'HTTP-Referer': 'https://huskyscout.netlify.app',
-          'X-Title': 'HuskyScout'
-        },
-        body: JSON.stringify(requestBody)
-      });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 45000);
 
-      if (!response.ok) {
-        const errBody = await response.text();
-        lastDebugInfo = `HTTP ${response.status}: ${errBody}`;
-        if (response.status === 400 && /reasoning/i.test(errBody)) {
-          includeReasoningConfig = false;
-        }
-        continue;
-      }
+      try {
+        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey.trim()}`,
+            'HTTP-Referer': 'https://huskyscout.netlify.app',
+            'X-Title': 'HuskyScout'
+          },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal
+        });
 
-      const data = await response.json();
-      if (data.error) {
-        lastDebugInfo = `API error (${data.model || 'unknown'}): ${data.error.message || JSON.stringify(data.error)}`;
-        continue;
-      }
-
-      const choice = data.choices?.[0];
-      const contentText = choice?.message?.content || '';
-      const reasoningText = choice?.message?.reasoning || choice?.message?.reasoning_content || '';
-
-      lastDebugInfo = `model=${data.model || 'unknown'}, finish=${choice?.finish_reason || 'none'}`;
-      const candidateRaw = contentText || reasoningText;
-
-      let candidate = extractStructuredAi(contentText, true);
-      if (!candidate && choice?.finish_reason !== 'length') {
-        const reasoningCandidate = extractStructuredAi(reasoningText, false);
-        if (
-          reasoningCandidate &&
-          typeof reasoningCandidate.report === 'string' &&
-          Array.isArray(reasoningCandidate.recommended_order) &&
-          reasoningCandidate.recommended_order.length > 0
-        ) {
-          candidate = reasoningCandidate;
-        }
-      }
-
-      if (candidate && typeof candidate === 'object') {
-        const cleanCandReport = String(candidate.report || '')
-          .replace(/['"]\s*,\s*['"]recommended_order['"][\s\S]*$/i, '')
-          .trim();
-        const candOrder = Array.isArray(candidate.recommended_order)
-          ? candidate.recommended_order.map(normalizeTeamId).filter(t => t && t !== '4585' && (expectedSet.size === 0 || expectedSet.has(t)))
-          : [];
-
-        const lazy = isLazyOrThinkingReport(cleanCandReport);
-        const tooFewTeams = expectedTeams.length >= 10 && candOrder.length < Math.floor(expectedTeams.length / 2);
-
-        if (!lazy && (!bestParsed || isLazyOrThinkingReport(bestParsed.report) || candOrder.length > (bestParsed.recommended_order?.length || 0))) {
-          bestParsed = candidate;
-          bestRawFallback = candidateRaw;
+        if (!response.ok) {
+          const errBody = await response.text();
+          lastDebugInfo = `HTTP ${response.status}: ${errBody}`;
+          if (response.status === 400 && /reasoning/i.test(errBody)) {
+            includeReasoningConfig = false;
+          }
+          continue;
         }
 
-        if (!lazy && !tooFewTeams) break;
-        lastDebugInfo += ` (incomplete output: reportLen=${cleanCandReport.length}, orderLen=${candOrder.length})`;
+        const data = await response.json();
+        if (data.error) {
+          lastDebugInfo = `API error (${data.model || 'unknown'}): ${data.error.message || JSON.stringify(data.error)}`;
+          continue;
+        }
+
+        const choice = data.choices?.[0];
+        const contentText = choice?.message?.content || '';
+        const reasoningText = choice?.message?.reasoning || choice?.message?.reasoning_content || '';
+
+        lastDebugInfo = `model=${data.model || 'unknown'}, finish=${choice?.finish_reason || 'none'}`;
+        const candidateRaw = contentText || reasoningText;
+
+        let candidate = extractStructuredAi(contentText, true);
+        if (!candidate && choice?.finish_reason !== 'length') {
+          const reasoningCandidate = extractStructuredAi(reasoningText, false);
+          if (
+            reasoningCandidate &&
+            typeof reasoningCandidate.report === 'string' &&
+            Array.isArray(reasoningCandidate.recommended_order) &&
+            reasoningCandidate.recommended_order.length > 0
+          ) {
+            candidate = reasoningCandidate;
+          }
+        }
+
+        if (candidate && typeof candidate === 'object') {
+          const cleanCandReport = String(candidate.report || '')
+            .replace(/['"]\s*,\s*['"]recommended_order['"][\s\S]*$/i, '')
+            .trim();
+          const candOrder = Array.isArray(candidate.recommended_order)
+            ? candidate.recommended_order.map(normalizeTeamId).filter(t => t && t !== '4585' && (expectedSet.size === 0 || expectedSet.has(t)))
+            : [];
+
+          const lazy = isLazyOrThinkingReport(cleanCandReport);
+          const tooFewTeams = expectedTeams.length >= 10 && candOrder.length < Math.floor(expectedTeams.length / 2);
+
+          if (!lazy && (!bestParsed || isLazyOrThinkingReport(bestParsed.report) || candOrder.length > (bestParsed.recommended_order?.length || 0))) {
+            bestParsed = candidate;
+            bestRawFallback = candidateRaw;
+          }
+
+          if (!lazy && !tooFewTeams) break;
+          lastDebugInfo += ` (incomplete output: reportLen=${cleanCandReport.length}, orderLen=${candOrder.length})`;
+        }
+      } catch (attemptErr) {
+        lastDebugInfo = attemptErr?.name === 'AbortError'
+          ? `Attempt ${attempt + 1} timed out after 45s`
+          : (attemptErr?.message || 'Network error');
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 
@@ -283,6 +300,7 @@ CRITICAL REQUIREMENTS:
     }
 
     await setDoc(jobRef, {
+      status: 'Completed',
       report: cleanReport,
       recommended_order: fullOrder,
       first_picks: cleanCategoryList(bestParsed.first_picks),
@@ -295,7 +313,9 @@ CRITICAL REQUIREMENTS:
   } catch (err) {
     console.error('AI Processing Error: ', err);
     if (jobRef) {
-      await setDoc(jobRef, { error: err.message || 'Failed to process AI request. Please try again.' });
+      try {
+        await setDoc(jobRef, { error: err.message || 'Failed to process AI request. Please try again.' });
+      } catch (writeErr) {}
     }
     return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
   }
