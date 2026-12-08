@@ -970,9 +970,8 @@ const HuskyComp = () => {
 
   const isEventEnded = useMemo(() => {
     if (isPracticeMode) return false;
-    if (activeEventDetails?.end_date && todayStr > activeEventDetails.end_date) return true;
-    return matches.length > 0 && matches.every(isMatchCompletedOnTba);
-  }, [isPracticeMode, activeEventDetails, todayStr, matches]);
+    return Boolean(activeEventDetails?.end_date && todayStr > activeEventDetails.end_date);
+  }, [isPracticeMode, activeEventDetails, todayStr]);
 
   const schedule = useMemo(() => {
     if (isPracticeMode || ourMatches.length === 0) return [];
@@ -1043,13 +1042,15 @@ const HuskyComp = () => {
     if (!isPracticeMode && !manualMatchOverrideRef.current) {
       if (activeMatchObj.matchNum) {
         setTargetMatchInput(String(activeMatchObj.matchNum));
+      } else if (ourMatches.length > 0 && !isEventEnded && allOurMatchesCompletedOnTba) {
+        setTargetMatchInput(String(ourMatches[ourMatches.length - 1].match_number + 1));
       } else if (ourMatches.length > 0) {
         setTargetMatchInput(String(ourMatches[ourMatches.length - 1].match_number));
       } else {
         setTargetMatchInput('1');
       }
     }
-  }, [activeMatchObj.matchNum, isPracticeMode, ourMatches]);
+  }, [activeMatchObj.matchNum, isPracticeMode, ourMatches, isEventEnded, allOurMatchesCompletedOnTba]);
 
   const handleTargetMatchChange = (val) => {
     if (!isLead || isEventEnded) return;
@@ -1082,7 +1083,7 @@ const HuskyComp = () => {
   const isCheckLocked = isEventEnded || targetMatchCompletedOnTba;
   const currentSessionLabel = isPracticeMode
     ? 'Practice Session'
-    : (isEventEnded ? 'Event Completed' : (allOurMatchesCompletedOnTba && !activeMatchObj.matchNum ? 'All QM Completed' : `Match #${resolvedTargetMatchNum}`));
+    : (isEventEnded ? 'Event Completed' : `Match #${resolvedTargetMatchNum}`);
   const currentChecklist = isPracticeMode ? practiceChecklist : compChecklist;
   const allChecked = currentChecklist.every(item => item.checked);
   const batteryFilled = Boolean(batteryData.preVolts && batteryData.preCharge && batteryData.preResist);
@@ -1634,9 +1635,9 @@ const HuskyComp = () => {
                             fontWeight: '800',
                             padding: '3px 7px',
                             borderRadius: '6px',
-                            backgroundColor: schedItem.status === 'completed' ? '#22C55E22' : (schedItem.status === 'missed' ? '#EF444422' : (schedItem.status === 'upcoming' ? '#F59E0B22' : '#0F172A')),
-                            color: schedItem.status === 'completed' ? theme.green : (schedItem.status === 'missed' ? theme.red : (schedItem.status === 'upcoming' ? theme.amber : theme.muted)),
-                            border: `1px solid ${schedItem.status === 'completed' ? '#22C55E55' : (schedItem.status === 'missed' ? '#EF444455' : (schedItem.status === 'upcoming' ? '#F59E0B55' : theme.border))}`
+                            backgroundColor: schedItem.status === 'completed' ? '#22C55E22' : (schedItem.status === 'upcoming' ? '#F59E0B22' : '#0F172A'),
+                            color: schedItem.status === 'completed' ? theme.green : (schedItem.status === 'upcoming' ? theme.amber : theme.muted),
+                            border: `1px solid ${schedItem.status === 'completed' ? '#22C55E55' : (schedItem.status === 'upcoming' ? '#F59E0B55' : theme.border)}`
                           }}>
                             {schedItem.status === 'completed' ? '✓ Pit Done' : (schedItem.status === 'missed' ? 'Completed' : (schedItem.status === 'upcoming' ? 'Checklist Due' : 'Before Start'))}
                           </span>
@@ -1647,7 +1648,7 @@ const HuskyComp = () => {
                       </div>
                     </div>
                     {schedItem && schedItem.status !== 'completed' && (
-                      <div style={{ fontSize: '11px', color: schedItem.status === 'missed' ? theme.muted : (schedItem.status === 'upcoming' ? theme.amber : theme.muted), marginBottom: '8px', fontWeight: '700' }}>
+                      <div style={{ fontSize: '11px', color: schedItem.status === 'upcoming' ? theme.amber : theme.muted, marginBottom: '8px', fontWeight: '700' }}>
                         {schedItem.timeLabel}
                       </div>
                     )}
@@ -1732,8 +1733,8 @@ const HuskyComp = () => {
             <div style={{
               ...styles.card,
               marginBottom: 0,
-              border: `1px solid ${isEventEnded || (allOurMatchesCompletedOnTba && !activeMatchObj.matchNum) ? theme.border : (systemClearToGo ? '#22C55E66' : '#F59E0B66')}`,
-              borderLeft: `4px solid ${isEventEnded || (allOurMatchesCompletedOnTba && !activeMatchObj.matchNum) ? theme.muted : (systemClearToGo ? theme.green : theme.amber)}`,
+              border: `1px solid ${isEventEnded ? theme.border : (systemClearToGo ? '#22C55E66' : '#F59E0B66')}`,
+              borderLeft: `4px solid ${isEventEnded ? theme.muted : (systemClearToGo ? theme.green : theme.amber)}`,
               backgroundColor: '#162032'
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -1750,10 +1751,8 @@ const HuskyComp = () => {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
                 <div>
                   <div style={{ fontSize: '17px', fontWeight: '900' }}>
-                    {isEventEnded || (allOurMatchesCompletedOnTba && !activeMatchObj.matchNum)
-                      ? 'No Upcoming Matches'
-                      : currentSessionLabel}
-                    {!isEventEnded && !(allOurMatchesCompletedOnTba && !activeMatchObj.matchNum) && (
+                    {isEventEnded ? 'No Upcoming Matches' : currentSessionLabel}
+                    {!isEventEnded && (
                       <span style={{
                         marginLeft: '8px',
                         fontSize: '10px',
@@ -1771,11 +1770,13 @@ const HuskyComp = () => {
                   <div style={{ fontSize: '12px', color: theme.muted, marginTop: '3px', fontWeight: '600' }}>
                     {isPracticeMode
                       ? `${checkedCount}/${currentChecklist.length} Checked`
-                      : (isEventEnded || (allOurMatchesCompletedOnTba && !activeMatchObj.matchNum)
+                      : (isEventEnded
                         ? `${ourMatches.length} Matches Completed on TBA`
                         : (activeMatchObj.matchNum
                           ? `${activeMatchObj.timeLabel} · ${checkedCount}/${currentChecklist.length} Checked`
-                          : `Complete before start · ${checkedCount}/${currentChecklist.length} Checked`))}
+                          : (allOurMatchesCompletedOnTba
+                            ? `Quals Complete · Playoff Ready · ${checkedCount}/${currentChecklist.length} Checked`
+                            : `Complete before start · ${checkedCount}/${currentChecklist.length} Checked`)))}
                   </div>
                 </div>
                 <button
@@ -1871,7 +1872,7 @@ const HuskyComp = () => {
               >
                 <div style={{ fontSize: '15px', fontWeight: '900' }}>HUSKYCHECK</div>
                 <div style={{ fontSize: '11px', color: theme.muted }}>
-                  {isEventEnded ? 'Locked (Event Ended)' : `${checkedCount}/${currentChecklist.length} Checked · ${currentSessionLabel}`}
+                  {isEventEnded ? 'Event Completed' : `${checkedCount}/${currentChecklist.length} Checked · ${currentSessionLabel}`}
                 </div>
               </button>
             </div>
@@ -1951,6 +1952,7 @@ const HuskyComp = () => {
             batteryStates={batteryStates}
             transitionBatteryState={transitionBatteryState}
             batteryHealthAlerts={batteryHealthAlerts}
+            schedule={schedule}
             targetMatchInput={targetMatchInput}
             handleTargetMatchChange={handleTargetMatchChange}
             targetMatchCompletedOnTba={targetMatchCompletedOnTba}
