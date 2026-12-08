@@ -1,6 +1,6 @@
 {
-  "short_name": "HuskyScout",
-  "name": "HuskyScout",
+  "short_name": "HuskyComp",
+  "name": "HuskyComp",
   "start_url": "/",
   "display": "standalone",
   "theme_color": "#0F172A",
