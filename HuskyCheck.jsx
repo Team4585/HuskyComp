@@ -24,10 +24,12 @@ const HuskyCheck = ({
   handleBatteryChange,
   batteryStates,
   transitionBatteryState,
-  batteryCycles,
   batteryHealthAlerts,
   targetMatchInput,
   handleTargetMatchChange,
+  targetMatchAlreadyStarted,
+  targetMatchDone,
+  targetMatchClockTime,
   activeMatchObj,
   secondsToMatch,
   isTenMinWarning,
@@ -147,7 +149,7 @@ const HuskyCheck = ({
             {systemClearToGo ? 'ALL SUB-SYSTEMS GO' : 'METRICS INCOMPLETE'}
           </div>
           <div style={{ fontSize: '12px', color: theme.text, marginTop: '4px' }}>
-            Match #{activeMatchObj.matchNum} in {Math.floor(secondsToMatch / 60)}m {secondsToMatch % 60}s
+            Match #{activeMatchObj.matchNum} ({activeMatchObj.clockTime || 'Soon'}) in {Math.floor(secondsToMatch / 60)}m {secondsToMatch % 60}s
           </div>
         </div>
       )}
@@ -180,7 +182,7 @@ const HuskyCheck = ({
       {checkTab === 'check' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div style={{ ...styles.card, marginBottom: 0 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: '10px', marginBottom: isLead ? '10px' : '0' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: '10px', marginBottom: '8px' }}>
               <div>
                 <label style={{ fontSize: '10px', color: theme.muted, fontWeight: '800', display: 'block', marginBottom: '4px' }}>TARGET MATCH</label>
                 {isPracticeMode ? (
@@ -219,17 +221,31 @@ const HuskyCheck = ({
                   {BATTERY_LIST.map(b => {
                     const currentState = batteryStates[b] || 'READY';
                     const stateLabel = BATTERY_STATES[currentState]?.label || currentState;
-                    const cycleCount = batteryCycles[b] || 0;
                     const hasAlert = batteryHealthAlerts[b] ? ' ⚠️' : '';
                     return (
                       <option key={b} value={b}>
-                        {b} [{stateLabel}] (C:{cycleCount}){hasAlert}
+                        {b} [{stateLabel}]{hasAlert}
                       </option>
                     );
                   })}
                 </select>
               </div>
             </div>
+
+            {!isPracticeMode && (
+              <div style={{
+                fontSize: '11px',
+                fontWeight: '800',
+                marginBottom: isLead ? '10px' : '0',
+                color: targetMatchAlreadyStarted ? theme.red : (targetMatchDone ? theme.green : theme.amber)
+              }}>
+                {targetMatchAlreadyStarted
+                  ? `Match #${targetMatchInput || '1'} already started${targetMatchClockTime ? ` (${targetMatchClockTime})` : ''} — checklist must be completed before match start.`
+                  : (targetMatchDone
+                    ? `✓ Match #${targetMatchInput || '1'} already checklisted${targetMatchClockTime ? ` (${targetMatchClockTime})` : ''}.`
+                    : `${targetMatchClockTime ? `Starts ${targetMatchClockTime} · ` : ''}Complete checklist before match starts.`)}
+              </div>
+            )}
 
             {isLead && (
               <div style={{ display: 'flex', gap: '8px' }}>
@@ -386,8 +402,18 @@ const HuskyCheck = ({
           </div>
 
           {isLead && (
-            <button type="button" style={styles.btn} onClick={handleLogMatch}>
-              SUBMIT & ARCHIVE CHECKLIST
+            <button
+              type="button"
+              disabled={targetMatchAlreadyStarted}
+              onClick={handleLogMatch}
+              style={{
+                ...styles.btn,
+                backgroundColor: targetMatchAlreadyStarted ? '#334155' : theme.green,
+                color: targetMatchAlreadyStarted ? theme.muted : '#052e16',
+                cursor: targetMatchAlreadyStarted ? 'not-allowed' : 'pointer'
+              }}
+            >
+              {targetMatchAlreadyStarted ? 'MATCH ALREADY STARTED' : 'SUBMIT & ARCHIVE CHECKLIST'}
             </button>
           )}
         </div>
@@ -404,13 +430,12 @@ const HuskyCheck = ({
               {BATTERY_LIST.map(b => {
                 const currentStatus = batteryStates[b] || 'READY';
                 const currentCfg = BATTERY_STATES[currentStatus] || BATTERY_STATES.READY;
-                const cycleCount = batteryCycles[b] || 0;
                 const hasAlert = batteryHealthAlerts[b];
                 return (
                   <div key={b} style={{ ...styles.subCard, padding: '10px', border: `1px solid ${hasAlert ? theme.red : theme.border}` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isLead ? '8px' : '0' }}>
                       <span style={{ fontSize: '14px', fontWeight: 'bold' }}>
-                        {b} <span style={{ fontSize: '11px', color: theme.muted }}>({cycleCount} cycles)</span>
+                        {b}
                         {hasAlert && <span style={{ color: theme.red, fontSize: '10px', marginLeft: '6px', fontWeight: '900' }}>⚠️ HIGH R</span>}
                       </span>
                       <span style={{ fontSize: '10px', fontWeight: '900', color: currentCfg.color, backgroundColor: currentCfg.bg, padding: '4px 8px', borderRadius: '8px' }}>
@@ -436,7 +461,7 @@ const HuskyCheck = ({
                               color: currentStatus === stateKey ? '#0F172A' : theme.muted
                             }}
                           >
-                            {stateKey}
+                            {BATTERY_STATES[stateKey].label}
                           </button>
                         ))}
                       </div>
