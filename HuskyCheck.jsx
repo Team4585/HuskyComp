@@ -12,6 +12,7 @@ const BATTERY_STATES = {
 const HuskyCheck = ({
   isLead,
   isPracticeMode,
+  isEventEnded,
   checkTab,
   setCheckTab,
   currentChecklist,
@@ -27,7 +28,7 @@ const HuskyCheck = ({
   batteryHealthAlerts,
   targetMatchInput,
   handleTargetMatchChange,
-  targetMatchAlreadyStarted,
+  targetMatchCompletedOnTba,
   targetMatchDone,
   targetMatchClockTime,
   activeMatchObj,
@@ -53,6 +54,9 @@ const HuskyCheck = ({
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const scanTimerRef = useRef(null);
+
+  const canEdit = isLead && !isEventEnded;
+  const isSubmitLocked = isEventEnded || targetMatchCompletedOnTba;
 
   const stopScanner = () => {
     if (scanTimerRef.current) {
@@ -137,6 +141,23 @@ const HuskyCheck = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {isEventEnded && (
+        <div style={{
+          ...styles.card,
+          marginBottom: 0,
+          border: `1px solid ${theme.red}`,
+          borderLeft: `4px solid ${theme.red}`,
+          textAlign: 'center'
+        }}>
+          <div style={{ fontSize: '13px', fontWeight: '900', color: theme.red }}>
+            EVENT COMPLETED ON TBA
+          </div>
+          <div style={{ fontSize: '11px', color: theme.muted, marginTop: '2px' }}>
+            All matches for this event are finished. Checklist editing is locked.
+          </div>
+        </div>
+      )}
+
       {isTenMinWarning && (
         <div style={{
           ...styles.card,
@@ -154,7 +175,7 @@ const HuskyCheck = ({
         </div>
       )}
 
-      {isLead && (
+      {canEdit && (
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           {notificationPermission !== 'granted' ? (
             <button
@@ -193,7 +214,7 @@ const HuskyCheck = ({
                     <input
                       type="number"
                       min={1}
-                      disabled={!isLead}
+                      disabled={!canEdit}
                       value={targetMatchInput}
                       onChange={e => handleTargetMatchChange(e.target.value)}
                       style={{
@@ -215,7 +236,7 @@ const HuskyCheck = ({
                 <select
                   style={{ ...styles.input, padding: '10px 12px', fontSize: '14px' }}
                   value={selectedBattery}
-                  disabled={!isLead}
+                  disabled={!canEdit}
                   onChange={e => setSelectedBattery(e.target.value)}
                 >
                   {BATTERY_LIST.map(b => {
@@ -236,18 +257,18 @@ const HuskyCheck = ({
               <div style={{
                 fontSize: '11px',
                 fontWeight: '800',
-                marginBottom: isLead ? '10px' : '0',
-                color: targetMatchAlreadyStarted ? theme.red : (targetMatchDone ? theme.green : theme.amber)
+                marginBottom: canEdit ? '10px' : '0',
+                color: targetMatchCompletedOnTba ? theme.red : (targetMatchDone ? theme.green : theme.amber)
               }}>
-                {targetMatchAlreadyStarted
-                  ? `Match #${targetMatchInput || '1'} already started${targetMatchClockTime ? ` (${targetMatchClockTime})` : ''} — checklist must be completed before match start.`
+                {targetMatchCompletedOnTba
+                  ? `Match #${targetMatchInput || '1'} completed on TBA${targetMatchClockTime ? ` (${targetMatchClockTime})` : ''} — locked.`
                   : (targetMatchDone
                     ? `✓ Match #${targetMatchInput || '1'} already checklisted${targetMatchClockTime ? ` (${targetMatchClockTime})` : ''}.`
-                    : `${targetMatchClockTime ? `Starts ${targetMatchClockTime} · ` : ''}Complete checklist before match starts.`)}
+                    : `${targetMatchClockTime ? `${targetMatchClockTime} · ` : ''}Complete checklist before match starts.`)}
               </div>
             )}
 
-            {isLead && (
+            {canEdit && (
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
                   type="button"
@@ -267,7 +288,7 @@ const HuskyCheck = ({
             )}
           </div>
 
-          {qrModalOpen && isLead && (
+          {qrModalOpen && canEdit && (
             <div style={{ ...styles.card, marginBottom: 0, border: `1px solid ${theme.green}` }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '900', color: theme.green }}>SCAN BATTERY QR</span>
@@ -351,10 +372,10 @@ const HuskyCheck = ({
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    {(isLead || item.isFlagged) && (
+                    {(canEdit || item.isFlagged) && (
                       <button
                         type="button"
-                        disabled={!isLead}
+                        disabled={!canEdit}
                         onClick={() => handleFlagToggle(item.id)}
                         style={{
                           padding: '5px 8px',
@@ -364,7 +385,7 @@ const HuskyCheck = ({
                           border: 'none',
                           color: 'white',
                           backgroundColor: item.isFlagged ? theme.red : '#334155',
-                          cursor: isLead ? 'pointer' : 'default'
+                          cursor: canEdit ? 'pointer' : 'default'
                         }}
                       >
                         ALERT
@@ -373,9 +394,9 @@ const HuskyCheck = ({
                     <input
                       type="checkbox"
                       checked={item.checked}
-                      disabled={!isLead}
+                      disabled={!canEdit}
                       onChange={() => handleCheckToggle(item.id)}
-                      style={{ width: '22px', height: '22px', accentColor: theme.green, cursor: isLead ? 'pointer' : 'default' }}
+                      style={{ width: '22px', height: '22px', accentColor: theme.green, cursor: canEdit ? 'pointer' : 'default' }}
                     />
                   </div>
                 </div>
@@ -389,31 +410,31 @@ const HuskyCheck = ({
             </h3>
             <div style={{ fontSize: '10px', color: theme.green, fontWeight: '900', marginBottom: '6px' }}>PRE-USE</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '12px' }}>
-              <div><label style={{ fontSize: '10px', color: theme.muted }}>VOLTS</label><input disabled={!isLead} placeholder="13.2" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.01" value={batteryData.preVolts} onChange={e => handleBatteryChange('preVolts', e.target.value)} /></div>
-              <div><label style={{ fontSize: '10px', color: theme.muted }}>% CHARGE</label><input disabled={!isLead} placeholder="100" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" value={batteryData.preCharge} onChange={e => handleBatteryChange('preCharge', e.target.value)} /></div>
-              <div><label style={{ fontSize: '10px', color: theme.muted }}>R (mΩ)</label><input disabled={!isLead} placeholder="14.1" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.1" value={batteryData.preResist} onChange={e => handleBatteryChange('preResist', e.target.value)} /></div>
+              <div><label style={{ fontSize: '10px', color: theme.muted }}>VOLTS</label><input disabled={!canEdit} placeholder="13.2" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.01" value={batteryData.preVolts} onChange={e => handleBatteryChange('preVolts', e.target.value)} /></div>
+              <div><label style={{ fontSize: '10px', color: theme.muted }}>% CHARGE</label><input disabled={!canEdit} placeholder="100" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" value={batteryData.preCharge} onChange={e => handleBatteryChange('preCharge', e.target.value)} /></div>
+              <div><label style={{ fontSize: '10px', color: theme.muted }}>R (mΩ)</label><input disabled={!canEdit} placeholder="14.1" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.1" value={batteryData.preResist} onChange={e => handleBatteryChange('preResist', e.target.value)} /></div>
             </div>
             <div style={{ fontSize: '10px', color: theme.amber, fontWeight: '900', marginBottom: '6px' }}>POST-USE</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-              <div><label style={{ fontSize: '10px', color: theme.muted }}>VOLTS</label><input disabled={!isLead} placeholder="12.0" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.01" value={batteryData.postVolts} onChange={e => handleBatteryChange('postVolts', e.target.value)} /></div>
-              <div><label style={{ fontSize: '10px', color: theme.muted }}>% CHARGE</label><input disabled={!isLead} placeholder="55" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" value={batteryData.postCharge} onChange={e => handleBatteryChange('postCharge', e.target.value)} /></div>
-              <div><label style={{ fontSize: '10px', color: theme.muted }}>R (mΩ)</label><input disabled={!isLead} placeholder="15.8" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.1" value={batteryData.postResist} onChange={e => handleBatteryChange('postResist', e.target.value)} /></div>
+              <div><label style={{ fontSize: '10px', color: theme.muted }}>VOLTS</label><input disabled={!canEdit} placeholder="12.0" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.01" value={batteryData.postVolts} onChange={e => handleBatteryChange('postVolts', e.target.value)} /></div>
+              <div><label style={{ fontSize: '10px', color: theme.muted }}>% CHARGE</label><input disabled={!canEdit} placeholder="55" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" value={batteryData.postCharge} onChange={e => handleBatteryChange('postCharge', e.target.value)} /></div>
+              <div><label style={{ fontSize: '10px', color: theme.muted }}>R (mΩ)</label><input disabled={!canEdit} placeholder="15.8" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.1" value={batteryData.postResist} onChange={e => handleBatteryChange('postResist', e.target.value)} /></div>
             </div>
           </div>
 
           {isLead && (
             <button
               type="button"
-              disabled={targetMatchAlreadyStarted}
+              disabled={isSubmitLocked}
               onClick={handleLogMatch}
               style={{
                 ...styles.btn,
-                backgroundColor: targetMatchAlreadyStarted ? '#334155' : theme.green,
-                color: targetMatchAlreadyStarted ? theme.muted : '#052e16',
-                cursor: targetMatchAlreadyStarted ? 'not-allowed' : 'pointer'
+                backgroundColor: isSubmitLocked ? '#334155' : theme.green,
+                color: isSubmitLocked ? theme.muted : '#052e16',
+                cursor: isSubmitLocked ? 'not-allowed' : 'pointer'
               }}
             >
-              {targetMatchAlreadyStarted ? 'MATCH ALREADY STARTED' : 'SUBMIT & ARCHIVE CHECKLIST'}
+              {isSubmitLocked ? 'MATCH COMPLETED ON TBA' : 'SUBMIT & ARCHIVE CHECKLIST'}
             </button>
           )}
         </div>
@@ -424,7 +445,7 @@ const HuskyCheck = ({
           <div style={{ ...styles.card, marginBottom: 0 }}>
             <h3 style={{ margin: '0 0 4px 0', fontSize: '15px', fontWeight: '900', color: theme.text }}>BATTERY POOL</h3>
             <p style={{ color: theme.muted, fontSize: '11px', margin: '0 0 12px 0' }}>
-              {isLead ? 'Tap a state to update all pit devices.' : 'Live battery status & resistance alerts.'}
+              {canEdit ? 'Tap a state to update all pit devices.' : 'Live battery status & resistance alerts.'}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {BATTERY_LIST.map(b => {
@@ -433,7 +454,7 @@ const HuskyCheck = ({
                 const hasAlert = batteryHealthAlerts[b];
                 return (
                   <div key={b} style={{ ...styles.subCard, padding: '10px', border: `1px solid ${hasAlert ? theme.red : theme.border}` }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isLead ? '8px' : '0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: canEdit ? '8px' : '0' }}>
                       <span style={{ fontSize: '14px', fontWeight: 'bold' }}>
                         {b}
                         {hasAlert && <span style={{ color: theme.red, fontSize: '10px', marginLeft: '6px', fontWeight: '900' }}>⚠️ HIGH R</span>}
@@ -442,7 +463,7 @@ const HuskyCheck = ({
                         {currentCfg.label}
                       </span>
                     </div>
-                    {isLead && (
+                    {canEdit && (
                       <div style={{ display: 'flex', gap: '6px' }}>
                         {Object.keys(BATTERY_STATES).map(stateKey => (
                           <button
