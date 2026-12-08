@@ -1,5 +1,3 @@
-main.jsx
-
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import { initializeApp, getApps } from 'firebase/app';
