@@ -11,12 +11,7 @@ const BATTERY_STATES = {
 
 const HuskyCheck = ({
   isLead,
-  appMode,
   isPracticeMode,
-  activeEventDetails,
-  activeEventKey,
-  hasTbaKey,
-  tbaError,
   checkTab,
   setCheckTab,
   currentChecklist,
@@ -31,8 +26,9 @@ const HuskyCheck = ({
   transitionBatteryState,
   batteryCycles,
   batteryHealthAlerts,
+  targetMatchInput,
+  handleTargetMatchChange,
   activeMatchObj,
-  currentSessionLabel,
   secondsToMatch,
   isTenMinWarning,
   systemClearToGo,
@@ -43,7 +39,6 @@ const HuskyCheck = ({
   notificationPermission,
   enableSystemNotifications,
   parseBatteryFromQr,
-  onOpenOurMatches,
   theme,
   styles
 }) => {
@@ -140,78 +135,6 @@ const HuskyCheck = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <div style={{ ...styles.card, marginBottom: 0 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '10px', color: theme.muted, fontWeight: '800', letterSpacing: '0.5px' }}>
-              {isPracticeMode ? 'PRACTICE ENVIRONMENT' : 'COMPETITION PIT'}
-            </div>
-            <div style={{ fontSize: '14px', fontWeight: '800', color: theme.text, marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {activeEventDetails ? activeEventDetails.name : (activeEventKey || 'Practice Mode')}
-            </div>
-          </div>
-          <span style={{
-            padding: '4px 8px',
-            borderRadius: '8px',
-            fontSize: '10px',
-            fontWeight: '800',
-            backgroundColor: appMode === 'active' ? '#22C55E22' : '#F59E0B22',
-            color: appMode === 'active' ? theme.green : theme.amber,
-            border: `1px solid ${appMode === 'active' ? '#22C55E55' : '#F59E0B55'}`,
-            flexShrink: 0
-          }}>
-            {isPracticeMode ? 'PRACTICE' : 'COMPETITION'}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px', gap: '8px', flexWrap: 'wrap' }}>
-          {isLead ? (
-            notificationPermission !== 'granted' ? (
-              <button
-                type="button"
-                onClick={enableSystemNotifications}
-                style={{ padding: '6px 10px', borderRadius: '8px', backgroundColor: '#78350F', color: '#F59E0B', border: '1px solid #F59E0B', fontSize: '11px', fontWeight: '800', cursor: 'pointer' }}
-              >
-                Enable Pit Push Notifications
-              </button>
-            ) : (
-              <span style={{ color: theme.green, fontSize: '11px', fontWeight: '800' }}>● Pit Push Notifications Online</span>
-            )
-          ) : (
-            <span style={{
-              padding: '4px 8px',
-              borderRadius: '8px',
-              fontSize: '11px',
-              fontWeight: '800',
-              backgroundColor: '#3B82F622',
-              color: '#38BDF8',
-              border: '1px solid #3B82F655'
-            }}>
-              HuskyCheck View
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenOurMatches}
-            style={{ background: 'none', border: 'none', color: '#EC4899', fontSize: '11px', fontWeight: '800', cursor: 'pointer' }}
-          >
-            4585 Matches ›
-          </button>
-        </div>
-
-        {!hasTbaKey && (
-          <div style={{ marginTop: '8px', fontSize: '11px', color: theme.red, fontWeight: 'bold' }}>
-            Missing TBA Key setup in environment configs.
-          </div>
-        )}
-        {tbaError && (
-          <div style={{ marginTop: '8px', fontSize: '11px', color: theme.red, fontWeight: 'bold' }}>
-            TBA: {tbaError}
-          </div>
-        )}
-      </div>
-
       {isTenMinWarning && (
         <div style={{
           ...styles.card,
@@ -229,6 +152,22 @@ const HuskyCheck = ({
         </div>
       )}
 
+      {isLead && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          {notificationPermission !== 'granted' ? (
+            <button
+              type="button"
+              onClick={enableSystemNotifications}
+              style={{ padding: '6px 10px', borderRadius: '8px', backgroundColor: '#78350F', color: '#F59E0B', border: '1px solid #F59E0B', fontSize: '11px', fontWeight: '800', cursor: 'pointer' }}
+            >
+              Enable Pit Push Notifications
+            </button>
+          ) : (
+            <span style={{ color: theme.green, fontSize: '11px', fontWeight: '800' }}>● Pit Push Notifications Online</span>
+          )}
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: '8px' }}>
         <button type="button" onClick={() => setCheckTab('check')} style={styles.pickerBtn(checkTab === 'check')}>
           {isPracticeMode ? 'PRACTICE CHECKLIST' : 'PIT CHECKLIST'}
@@ -241,15 +180,38 @@ const HuskyCheck = ({
       {checkTab === 'check' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div style={{ ...styles.card, marginBottom: 0 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: '10px', marginBottom: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: '10px', marginBottom: isLead ? '10px' : '0' }}>
               <div>
                 <label style={{ fontSize: '10px', color: theme.muted, fontWeight: '800', display: 'block', marginBottom: '4px' }}>TARGET MATCH</label>
-                <input style={{ ...styles.input, color: theme.green, fontWeight: '800', padding: '10px 12px', fontSize: '14px' }} value={currentSessionLabel} readOnly />
+                {isPracticeMode ? (
+                  <input style={{ ...styles.input, color: theme.green, fontWeight: '800', padding: '10px 12px', fontSize: '14px' }} value="Practice Session" readOnly />
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', ...styles.input, padding: '0 10px', gap: '4px' }}>
+                    <span style={{ color: theme.green, fontWeight: '800', fontSize: '14px', flexShrink: 0 }}>Match #</span>
+                    <input
+                      type="number"
+                      min={1}
+                      disabled={!isLead}
+                      value={targetMatchInput}
+                      onChange={e => handleTargetMatchChange(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 0',
+                        border: 'none',
+                        backgroundColor: 'transparent',
+                        color: theme.green,
+                        fontWeight: '800',
+                        fontSize: '14px',
+                        outline: 'none'
+                      }}
+                    />
+                  </div>
+                )}
               </div>
               <div>
                 <label style={{ fontSize: '10px', color: theme.muted, fontWeight: '800', display: 'block', marginBottom: '4px' }}>BATTERY</label>
                 <select
-                  style={{ ...styles.input, padding: '10px 12px', fontSize: '14px', opacity: isLead ? 1 : 0.75 }}
+                  style={{ ...styles.input, padding: '10px 12px', fontSize: '14px' }}
                   value={selectedBattery}
                   disabled={!isLead}
                   onChange={e => setSelectedBattery(e.target.value)}
@@ -373,30 +335,31 @@ const HuskyCheck = ({
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      disabled={!isLead}
-                      onClick={() => handleFlagToggle(item.id)}
-                      style={{
-                        padding: '5px 8px',
-                        borderRadius: '8px',
-                        fontSize: '10px',
-                        fontWeight: 'bold',
-                        border: 'none',
-                        color: 'white',
-                        backgroundColor: item.isFlagged ? theme.red : '#334155',
-                        cursor: isLead ? 'pointer' : 'not-allowed',
-                        opacity: isLead ? 1 : 0.6
-                      }}
-                    >
-                      ALERT
-                    </button>
+                    {(isLead || item.isFlagged) && (
+                      <button
+                        type="button"
+                        disabled={!isLead}
+                        onClick={() => handleFlagToggle(item.id)}
+                        style={{
+                          padding: '5px 8px',
+                          borderRadius: '8px',
+                          fontSize: '10px',
+                          fontWeight: 'bold',
+                          border: 'none',
+                          color: 'white',
+                          backgroundColor: item.isFlagged ? theme.red : '#334155',
+                          cursor: isLead ? 'pointer' : 'default'
+                        }}
+                      >
+                        ALERT
+                      </button>
+                    )}
                     <input
                       type="checkbox"
                       checked={item.checked}
                       disabled={!isLead}
                       onChange={() => handleCheckToggle(item.id)}
-                      style={{ width: '22px', height: '22px', accentColor: theme.green, cursor: isLead ? 'pointer' : 'not-allowed' }}
+                      style={{ width: '22px', height: '22px', accentColor: theme.green, cursor: isLead ? 'pointer' : 'default' }}
                     />
                   </div>
                 </div>
@@ -405,12 +368,9 @@ const HuskyCheck = ({
           </div>
 
           <div style={{ ...styles.card, marginBottom: 0, borderLeft: `4px solid ${batteryFilled ? theme.green : theme.amber}` }}>
-            <h3 style={{ margin: '0 0 4px 0', fontSize: '14px', fontWeight: '900' }}>
+            <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: '900' }}>
               {isPracticeMode ? 'PRACTICE BATTERY METRICS' : 'COMPETITION BATTERY METRICS'}
             </h3>
-            <p style={{ color: theme.muted, fontSize: '11px', margin: '0 0 12px 0' }}>
-              {isLead ? 'Logged separately by Practice vs Competition mode.' : 'View-only telemetry inputs.'}
-            </p>
             <div style={{ fontSize: '10px', color: theme.green, fontWeight: '900', marginBottom: '6px' }}>PRE-USE</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '12px' }}>
               <div><label style={{ fontSize: '10px', color: theme.muted }}>VOLTS</label><input disabled={!isLead} placeholder="13.2" style={{ ...styles.input, padding: '10px', fontSize: '14px' }} type="number" step="0.01" value={batteryData.preVolts} onChange={e => handleBatteryChange('preVolts', e.target.value)} /></div>
@@ -448,7 +408,7 @@ const HuskyCheck = ({
                 const hasAlert = batteryHealthAlerts[b];
                 return (
                   <div key={b} style={{ ...styles.subCard, padding: '10px', border: `1px solid ${hasAlert ? theme.red : theme.border}` }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isLead ? '8px' : '0' }}>
                       <span style={{ fontSize: '14px', fontWeight: 'bold' }}>
                         {b} <span style={{ fontSize: '11px', color: theme.muted }}>({cycleCount} cycles)</span>
                         {hasAlert && <span style={{ color: theme.red, fontSize: '10px', marginLeft: '6px', fontWeight: '900' }}>⚠️ HIGH R</span>}
@@ -457,30 +417,30 @@ const HuskyCheck = ({
                         {currentCfg.label}
                       </span>
                     </div>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      {Object.keys(BATTERY_STATES).map(stateKey => (
-                        <button
-                          key={stateKey}
-                          type="button"
-                          disabled={!isLead}
-                          onClick={() => transitionBatteryState(b, stateKey)}
-                          style={{
-                            flex: 1,
-                            padding: '6px 2px',
-                            borderRadius: '8px',
-                            fontSize: '10px',
-                            fontWeight: 'bold',
-                            cursor: isLead ? 'pointer' : 'not-allowed',
-                            border: 'none',
-                            backgroundColor: currentStatus === stateKey ? BATTERY_STATES[stateKey].color : theme.card,
-                            color: currentStatus === stateKey ? '#0F172A' : theme.muted,
-                            opacity: isLead ? 1 : (currentStatus === stateKey ? 1 : 0.45)
-                          }}
-                        >
-                          {stateKey}
-                        </button>
-                      ))}
-                    </div>
+                    {isLead && (
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        {Object.keys(BATTERY_STATES).map(stateKey => (
+                          <button
+                            key={stateKey}
+                            type="button"
+                            onClick={() => transitionBatteryState(b, stateKey)}
+                            style={{
+                              flex: 1,
+                              padding: '6px 2px',
+                              borderRadius: '8px',
+                              fontSize: '10px',
+                              fontWeight: 'bold',
+                              cursor: 'pointer',
+                              border: 'none',
+                              backgroundColor: currentStatus === stateKey ? BATTERY_STATES[stateKey].color : theme.card,
+                              color: currentStatus === stateKey ? '#0F172A' : theme.muted
+                            }}
+                          >
+                            {stateKey}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}

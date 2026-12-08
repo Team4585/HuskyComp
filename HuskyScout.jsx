@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 
@@ -138,14 +139,9 @@ const HuskyScout = ({
   isOnline,
   todayStr,
   events,
-  activeEventKey,
-  activeEventDetails,
   appMode,
   resolvedEvent,
-  globalSettings,
-  updateGlobalSettings,
   matches,
-  ourMatches,
   oprs,
   dprs,
   ccwms,
@@ -176,7 +172,6 @@ const HuskyScout = ({
   setEditingRecord,
   editReturnView,
   setEditReturnView,
-  onOpenOurMatches,
   theme,
   styles
 }) => {
@@ -768,12 +763,12 @@ const HuskyScout = ({
     await saveEventAssignments(updated);
   };
 
-  const handleAssignSingleSlot = async (matchNum, slotKey, scouterName) => {
+  const handleAssignSingleSlot = async (matchNum, slotKey, nameVal) => {
     if (!isLead) return;
     const key = String(matchNum);
     const currentSlotMap = { ...(eventAssignments[key] || {}) };
-    if (scouterName.trim()) {
-      currentSlotMap[slotKey] = scouterName.trim();
+    if (nameVal.trim()) {
+      currentSlotMap[slotKey] = nameVal.trim();
     } else {
       delete currentSlotMap[slotKey];
     }
@@ -784,58 +779,6 @@ const HuskyScout = ({
     <div>
       {view === 'menu' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ ...styles.card, marginBottom: 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '10px', color: theme.muted, fontWeight: '800', letterSpacing: '0.5px' }}>ACTIVE EVENT</div>
-                <div style={{ fontSize: '14px', fontWeight: '800', color: theme.text, marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {activeEventDetails ? activeEventDetails.name : (activeEventKey || 'Test Event')}
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                <span style={{
-                  padding: '4px 8px',
-                  borderRadius: '8px',
-                  fontSize: '10px',
-                  fontWeight: '800',
-                  backgroundColor: appMode === 'active' ? '#22C55E22' : (appMode === 'preevent' ? '#3B82F622' : '#F59E0B22'),
-                  color: appMode === 'active' ? theme.green : (appMode === 'preevent' ? '#3B82F6' : '#F59E0B'),
-                  border: `1px solid ${appMode === 'active' ? '#22C55E55' : (appMode === 'preevent' ? '#3B82F655' : '#F59E0B55')}`
-                }}>
-                  {appMode === 'test' && 'TEST MODE'}
-                  {appMode === 'preevent' && 'PRE-EVENT'}
-                  {appMode === 'active' && 'ACTIVE'}
-                </span>
-                {isLead && (
-                  <label style={{ fontSize: '11px', color: theme.muted, display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={globalSettings.manualEventMode}
-                      onChange={e => updateGlobalSettings({ manualEventMode: e.target.checked, manualEventKey: '' }, true)}
-                      style={{ accentColor: theme.green }}
-                    />
-                    Manual
-                  </label>
-                )}
-              </div>
-            </div>
-
-            {isLead && globalSettings.manualEventMode && (
-              <input
-                style={{ ...styles.input, marginTop: '10px', padding: '10px 12px', fontSize: '14px' }}
-                placeholder="Event Code (e.g. 2026utwv)"
-                value={globalSettings.manualEventKey}
-                onChange={e => updateGlobalSettings({ manualEventKey: e.target.value })}
-              />
-            )}
-
-            {tbaError && (
-              <div style={{ marginTop: '8px', fontSize: '11px', color: theme.red, fontWeight: 'bold' }}>
-                TBA: {tbaError}
-              </div>
-            )}
-          </div>
-
           {nextAssignedMatch && (
             <div style={{
               ...styles.card,
@@ -924,17 +867,6 @@ const HuskyScout = ({
 
             <button
               type="button"
-              onClick={onOpenOurMatches}
-              style={styles.tile('#EC4899')}
-            >
-              <div style={{ fontSize: '14px', fontWeight: '900' }}>4585 MATCHES</div>
-              <div style={{ fontSize: '11px', color: theme.muted }}>
-                {ourMatches.length > 0 ? `${ourMatches.length} Matches (QM ${ourMatches[0].match_number}+)` : 'No matches loaded'}
-              </div>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setView('history')}
               style={styles.tile(theme.green)}
             >
@@ -943,18 +875,18 @@ const HuskyScout = ({
                 {visibleMatchCount}M · {visiblePitCount}P{isLead ? ` (${scoutedEventsInHistory.length} Events)` : ' today'}
               </div>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setView('myAssignments')}
-              style={styles.tile('#0EA5E9')}
-            >
-              <div style={{ fontSize: '14px', fontWeight: '900' }}>MY ASSIGNED</div>
-              <div style={{ fontSize: '11px', color: theme.muted }}>
-                {myAssignedMatches.filter(m => m.status === 'todo').length} Upcoming · {myAssignedMatches.filter(m => m.status !== 'todo').length} Done
-              </div>
-            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setView('myAssignments')}
+            style={styles.tile('#0EA5E9')}
+          >
+            <div style={{ fontSize: '14px', fontWeight: '900' }}>MY ASSIGNED</div>
+            <div style={{ fontSize: '11px', color: theme.muted }}>
+              {myAssignedMatches.filter(m => m.status === 'todo').length} Upcoming · {myAssignedMatches.filter(m => m.status !== 'todo').length} Done
+            </div>
+          </button>
 
           {isLead && (
             <button
@@ -1075,7 +1007,7 @@ const HuskyScout = ({
 
           {matches.length === 0 ? (
             <div style={{ ...styles.card, textAlign: 'center', color: theme.muted }}>
-              {tbaError ? `TBA Error: ${tbaError}` : `No TBA qualification match schedule loaded for ${resolvedEvent} yet. Enter a TBA event in Manual Mode (like 2026utwv) or wait for the schedule to post.`}
+              {tbaError ? `TBA Error: ${tbaError}` : `No TBA qualification match schedule loaded for ${resolvedEvent} yet.`}
             </div>
           ) : (
             <>
@@ -1213,18 +1145,18 @@ const HuskyScout = ({
             <div style={{ ...styles.card, textAlign: 'center', color: theme.muted }}>No pending submissions to review.</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {groupedPendingApprovals.map(([scouterName, records]) => (
-                <div key={scouterName} style={{ ...styles.card, margin: 0, borderLeft: `4px solid ${theme.yellow}` }}>
+              {groupedPendingApprovals.map(([submitterName, records]) => (
+                <div key={submitterName} style={{ ...styles.card, margin: 0, borderLeft: `4px solid ${theme.yellow}` }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingBottom: '8px', borderBottom: `1px solid ${theme.border}` }}>
                     <div>
-                      <span style={{ fontSize: '16px', fontWeight: '900', color: 'white' }}>{scouterName}</span>
+                      <span style={{ fontSize: '16px', fontWeight: '900', color: 'white' }}>{submitterName}</span>
                       <span style={{ fontSize: '12px', color: theme.yellow, marginLeft: '8px', fontWeight: 'bold' }}>
                         ({records.length} Pending)
                       </span>
                     </div>
                     <button
                       type="button"
-                      onClick={() => approveScouterPending(scouterName)}
+                      onClick={() => approveScouterPending(submitterName)}
                       style={{ padding: '8px 12px', borderRadius: '12px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '11px', fontWeight: '900', cursor: 'pointer' }}
                     >
                       Approve All ({records.length})
@@ -1569,7 +1501,7 @@ const HuskyScout = ({
                   {pitRecords.length === 0 ? <div style={{ fontSize: '12px', color: theme.muted, fontStyle: 'italic' }}>No pit records.</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {pitRecords.map(record => {
                       const status = record.approvalStatus || 'pending';
-                      const canScouterEdit = !isLead && record.scouter === currentUser && status === 'pending';
+                      const canEdit = isLead || (record.scouter === currentUser && status === 'pending');
                       return (
                         <div key={record.id} style={{ ...styles.subCard, padding: '8px', border: `1px solid ${status === 'pending' ? theme.yellow : (status === 'rejected' ? theme.red : theme.border)}` }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: theme.muted }}><span style={{ fontWeight: 'bold', color: '#3B82F6' }}>Team {record.data.team}</span><span>{record.timestamp}</span></div>
@@ -1585,7 +1517,7 @@ const HuskyScout = ({
                               </div>
                             )}
                           </div>
-                          {(isLead || canScouterEdit) && (
+                          {canEdit && (
                             <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
                               {isLead && status !== 'approved' && (
                                 <button type="button" onClick={() => updateApprovalStatus(record, 'approved')} style={{ padding: '5px 10px', borderRadius: '6px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Approve</button>
@@ -1614,7 +1546,7 @@ const HuskyScout = ({
                   {matchRecords.length === 0 ? <div style={{ fontSize: '12px', color: theme.muted, fontStyle: 'italic' }}>No match records.</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {matchRecords.map(record => {
                       const status = record.approvalStatus || 'pending';
-                      const canScouterEdit = !isLead && record.scouter === currentUser && status === 'pending';
+                      const canEdit = isLead || (record.scouter === currentUser && status === 'pending');
                       return (
                         <div key={record.id} style={{ ...styles.subCard, padding: '8px', border: `1px solid ${status === 'pending' ? theme.yellow : (status === 'rejected' ? theme.red : theme.border)}` }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: theme.muted }}><span style={{ fontWeight: 'bold', color: theme.green }}>Match {record.data.match} | Team {record.data.team}</span><span>{record.timestamp}</span></div>
@@ -1627,7 +1559,7 @@ const HuskyScout = ({
                             <div style={{ fontWeight: 'bold', color: theme.green, marginTop: '4px' }}>Est. Score: {calculateScore(record.data.autoPieces, record.data.teleopPieces, record.data.climb)} pts</div>
                             {record.data.notes && <div style={{ color: theme.muted, marginTop: '4px', fontStyle: 'italic' }}>"{record.data.notes}"</div>}
                           </div>
-                          {(isLead || canScouterEdit) && (
+                          {canEdit && (
                             <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
                               {isLead && status !== 'approved' && (
                                 <button type="button" onClick={() => updateApprovalStatus(record, 'approved')} style={{ padding: '5px 10px', borderRadius: '6px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '11px', fontWeight: 'bold', cursor: 'pointer' }}>Approve</button>
