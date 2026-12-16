@@ -155,7 +155,7 @@ const STATION_SLOTS = [
   { key: 'blue-2', label: 'Blue 3', alliance: 'blue', idx: 2 }
 ];
 
-const EMPTY_MATCH = { match: '', team: '', autoPieces: 0, teleopPieces: 0, climb: false, defenseQuality: 0, defenseFouls: 0, notes: '' };
+const EMPTY_MATCH = { match: '', team: '', alliance: 'red', autoStartPos: null, autoPieces: 0, teleopPieces: 0, climb: false, defenseQuality: 0, defenseFouls: 0, notes: '' };
 const EMPTY_BATTERY_DATA = { preVolts: '', preCharge: '', preResist: '', postVolts: '', postCharge: '', postResist: '' };
 
 const theme = { green: '#22C55E', bg: '#0F172A', card: '#1E293B', text: '#F8FAFC', muted: '#94A3B8', border: '#334155', yellow: '#EAB308', red: '#EF4444', amber: '#F59E0B' };
@@ -1831,7 +1831,7 @@ const HuskyComp = () => {
                     onClick={() => {
                       setEditingRecord(null);
                       setStationSlot(nextAssignedMatch.slot);
-                      setMatchData({ ...EMPTY_MATCH, match: String(nextAssignedMatch.matchNumber), team: nextAssignedMatch.team || '' });
+                      setMatchData({ ...EMPTY_MATCH, match: String(nextAssignedMatch.matchNumber), team: nextAssignedMatch.team || '', alliance: nextAssignedMatch.alliance || 'red', autoStartPos: null });
                       setActiveSection('scout');
                       setScoutView('match');
                     }}

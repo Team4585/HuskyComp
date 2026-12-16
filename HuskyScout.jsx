@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 
+const FIELD_IMAGES = {
+  red: '/red.png',
+  blue: '/blue.png'
+};
+
 const getRecordTimestamp = (item) => {
   if (item.createdAt) return Number(item.createdAt);
   const parsed = parseInt(String(item.id || '').split('_')[0], 10);
@@ -95,7 +100,7 @@ const EMPTY_AI_STATE = {
   error: ''
 };
 
-const EMPTY_MATCH = { match: '', team: '', autoPieces: 0, teleopPieces: 0, climb: false, defenseQuality: 0, defenseFouls: 0, notes: '' };
+const EMPTY_MATCH = { match: '', team: '', alliance: 'red', autoStartPos: null, autoPieces: 0, teleopPieces: 0, climb: false, defenseQuality: 0, defenseFouls: 0, notes: '' };
 const EMPTY_PIT = { team: '', drivetrain: 'Swerve', mechanism: 'None', notes: '', photos: [] };
 
 const Counter = ({ label, value, onUpdate, theme }) => (
@@ -128,6 +133,183 @@ const Counter = ({ label, value, onUpdate, theme }) => (
     </div>
   </div>
 );
+
+const FieldStartPicker = ({ alliance, value, onChange, hasError, theme }) => {
+  const [imgFailed, setImgFailed] = useState({ red: false, blue: false });
+  const activeAlliance = alliance === 'blue' ? 'blue' : 'red';
+  const showFallback = imgFailed[activeAlliance];
+
+  const handleTap = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.max(0, Math.min(100, parseFloat((((e.clientX - rect.left) / rect.width) * 100).toFixed(1))));
+    const y = Math.max(0, Math.min(100, parseFloat((((e.clientY - rect.top) / rect.height) * 100).toFixed(1))));
+    onChange({ x, y });
+  };
+
+  return (
+    <div
+      onClick={handleTap}
+      style={{
+        position: 'relative',
+        width: '100%',
+        borderRadius: '12px',
+        overflow: 'hidden',
+        border: `2px solid ${hasError ? theme.red : (activeAlliance === 'red' ? '#EF444488' : '#3B82F688')}`,
+        backgroundColor: activeAlliance === 'red' ? '#2A1215' : '#111E36',
+        cursor: 'crosshair',
+        userSelect: 'none',
+        touchAction: 'manipulation',
+        minHeight: showFallback ? '180px' : 'auto',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center'
+      }}
+    >
+      {!showFallback ? (
+        <img
+          src={FIELD_IMAGES[activeAlliance]}
+          alt={`${activeAlliance}-field`}
+          onError={() => setImgFailed(prev => ({ ...prev, [activeAlliance]: true }))}
+          style={{ width: '100%', display: 'block', pointerEvents: 'none' }}
+        />
+      ) : (
+        <div style={{ padding: '24px', textAlign: 'center', pointerEvents: 'none' }}>
+          <div style={{ fontSize: '12px', fontWeight: '800', color: activeAlliance === 'red' ? theme.red : '#3B82F6' }}>
+            {activeAlliance.toUpperCase()} ALLIANCE FIELD
+          </div>
+          <div style={{ fontSize: '11px', color: theme.muted, marginTop: '4px' }}>
+            Tap anywhere to set auto start position
+          </div>
+        </div>
+      )}
+
+      {value && typeof value.x === 'number' && typeof value.y === 'number' && (
+        <div
+          style={{
+            position: 'absolute',
+            left: `${value.x}%`,
+            top: `${value.y}%`,
+            transform: 'translate(-50%, -50%)',
+            width: '18px',
+            height: '18px',
+            borderRadius: '50%',
+            backgroundColor: activeAlliance === 'red' ? theme.red : '#3B82F6',
+            border: '3px solid white',
+            boxShadow: '0 0 10px rgba(0, 0, 0, 0.85)',
+            pointerEvents: 'none'
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+const TeamAutoHeatmap = ({ matchRecords, theme, styles }) => {
+  const redPoints = matchRecords
+    .filter(m => m.data?.autoStartPos && (m.data.alliance || 'red') === 'red')
+    .map(m => m.data.autoStartPos);
+  const bluePoints = matchRecords
+    .filter(m => m.data?.autoStartPos && m.data.alliance === 'blue')
+    .map(m => m.data.autoStartPos);
+
+  const [selectedSide, setSelectedSide] = useState(null);
+  const [imgFailed, setImgFailed] = useState({ red: false, blue: false });
+
+  if (redPoints.length === 0 && bluePoints.length === 0) return null;
+
+  const defaultSide = redPoints.length >= bluePoints.length ? 'red' : 'blue';
+  const activeSide = selectedSide || defaultSide;
+  const activePoints = activeSide === 'red' ? redPoints : bluePoints;
+  const showFallback = imgFailed[activeSide];
+
+  return (
+    <div style={{ marginBottom: '10px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+        <h4 style={{ margin: 0, fontSize: '11px', color: theme.amber, fontWeight: '900' }}>
+          AUTO START HEATMAP ({activePoints.length})
+        </h4>
+        <div style={{ display: 'flex', gap: '4px' }}>
+          <button
+            type="button"
+            disabled={redPoints.length === 0}
+            onClick={() => setSelectedSide('red')}
+            style={{
+              padding: '3px 8px',
+              borderRadius: '6px',
+              fontSize: '10px',
+              fontWeight: 'bold',
+              cursor: redPoints.length === 0 ? 'not-allowed' : 'pointer',
+              border: `1px solid ${activeSide === 'red' ? theme.red : theme.border}`,
+              backgroundColor: activeSide === 'red' ? '#EF444433' : 'transparent',
+              color: activeSide === 'red' ? theme.red : theme.muted,
+              opacity: redPoints.length === 0 ? 0.4 : 1
+            }}
+          >
+            Red ({redPoints.length})
+          </button>
+          <button
+            type="button"
+            disabled={bluePoints.length === 0}
+            onClick={() => setSelectedSide('blue')}
+            style={{
+              padding: '3px 8px',
+              borderRadius: '6px',
+              fontSize: '10px',
+              fontWeight: 'bold',
+              cursor: bluePoints.length === 0 ? 'not-allowed' : 'pointer',
+              border: `1px solid ${activeSide === 'blue' ? '#3B82F6' : theme.border}`,
+              backgroundColor: activeSide === 'blue' ? '#3B82F633' : 'transparent',
+              color: activeSide === 'blue' ? '#3B82F6' : theme.muted,
+              opacity: bluePoints.length === 0 ? 0.4 : 1
+            }}
+          >
+            Blue ({bluePoints.length})
+          </button>
+        </div>
+      </div>
+
+      <div
+        style={{
+          ...styles.subCard,
+          padding: 0,
+          position: 'relative',
+          overflow: 'hidden',
+          border: `1px solid ${activeSide === 'red' ? '#EF444455' : '#3B82F655'}`,
+          backgroundColor: activeSide === 'red' ? '#2A1215' : '#111E36',
+          minHeight: showFallback ? '160px' : 'auto'
+        }}
+      >
+        {!showFallback && (
+          <img
+            src={FIELD_IMAGES[activeSide]}
+            alt={`${activeSide}-heatmap-field`}
+            onError={() => setImgFailed(prev => ({ ...prev, [activeSide]: true }))}
+            style={{ width: '100%', display: 'block', pointerEvents: 'none', opacity: 0.85 }}
+          />
+        )}
+        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+          {activePoints.map((pt, idx) => (
+            <div
+              key={idx}
+              style={{
+                position: 'absolute',
+                left: `${pt.x}%`,
+                top: `${pt.y}%`,
+                width: '24%',
+                aspectRatio: '1 / 1',
+                transform: 'translate(-50%, -50%)',
+                borderRadius: '50%',
+                background: 'radial-gradient(circle, rgba(239,68,68,0.68) 0%, rgba(245,158,11,0.42) 38%, rgba(34,197,94,0.18) 70%, rgba(34,197,94,0) 100%)',
+                mixBlendMode: 'screen'
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const HuskyScout = ({
   db,
@@ -186,6 +368,7 @@ const HuskyScout = ({
   const [aiByEvent, setAiByEvent] = useState({});
   const [expandedTeam, setExpandedTeam] = useState(null);
   const [pitData, setPitData] = useState({ ...EMPTY_PIT });
+  const [matchFormError, setMatchFormError] = useState('');
 
   useEffect(() => {
     if (!shiftScouter && allLoginNames.length > 0) {
@@ -253,14 +436,33 @@ const HuskyScout = ({
       if (targetSlot !== 'manual' && targetSlot !== 'assigned') {
         const assigned = teamsInMatch.find(t => t.slot === targetSlot);
         if (assigned) {
-          setMatchData(prev => prev.team === assigned.team ? prev : { ...prev, team: assigned.team });
+          setMatchData(prev => {
+            if (prev.team === assigned.team && prev.alliance === assigned.alliance) return prev;
+            const allianceChanged = prev.alliance !== assigned.alliance;
+            return {
+              ...prev,
+              team: assigned.team,
+              alliance: assigned.alliance,
+              autoStartPos: allianceChanged ? null : prev.autoStartPos
+            };
+          });
           return;
         }
       }
       const matchTeams = teamsInMatch.map(t => t.team);
       setMatchData(prev => {
-        if (!matchTeams.includes(prev.team)) return { ...prev, team: matchTeams[0] };
-        return prev;
+        const chosen = matchTeams.includes(prev.team)
+          ? teamsInMatch.find(t => t.team === prev.team)
+          : teamsInMatch[0];
+        if (!chosen) return prev;
+        if (prev.team === chosen.team && prev.alliance === chosen.alliance) return prev;
+        const allianceChanged = prev.alliance !== chosen.alliance;
+        return {
+          ...prev,
+          team: chosen.team,
+          alliance: chosen.alliance,
+          autoStartPos: allianceChanged ? null : prev.autoStartPos
+        };
       });
     }
   }, [teamsInMatch, stationSlot, editingRecord, eventAssignments, currentUser, matchData.match, setMatchData]);
@@ -662,6 +864,14 @@ const HuskyScout = ({
   };
 
   const saveToHistory = async (type, data) => {
+    if (type === 'match') {
+      if (!data.autoStartPos || typeof data.autoStartPos.x !== 'number' || typeof data.autoStartPos.y !== 'number') {
+        setMatchFormError('Select an auto start position on the field image.');
+        return;
+      }
+    }
+    setMatchFormError('');
+
     const isEditing = Boolean(editingRecord);
     const recordId = isEditing ? editingRecord.id : `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const nextApprovalStatus = isLead ? 'approved' : 'pending';
@@ -694,7 +904,7 @@ const HuskyScout = ({
       if (type === 'match') {
         const nextNum = (parseInt(data.match, 10) || 0) + 1;
         const clampedNext = tbaMaxMatch ? Math.min(tbaMaxMatch, Math.max(tbaMinMatch, nextNum)) : Math.max(1, nextNum);
-        setMatchData({ ...EMPTY_MATCH, match: String(clampedNext) });
+        setMatchData({ ...EMPTY_MATCH, match: String(clampedNext), alliance: data.alliance || 'red', autoStartPos: null });
       }
       if (type === 'pit') setPitData({ ...EMPTY_PIT });
       setView('menu');
@@ -706,10 +916,13 @@ const HuskyScout = ({
     setEditingRecord(record);
     setEditReturnView(returnView);
     setConfirmDeleteId(null);
+    setMatchFormError('');
     if (record.type === 'match') {
       setMatchData({
         match: record.data.match || '',
         team: String(record.data.team || '').trim(),
+        alliance: record.data.alliance || 'red',
+        autoStartPos: record.data.autoStartPos || null,
         autoPieces: record.data.autoPieces ?? 0,
         teleopPieces: record.data.teleopPieces ?? 0,
         climb: Boolean(record.data.climb),
@@ -731,6 +944,7 @@ const HuskyScout = ({
   };
 
   const cancelForm = () => {
+    setMatchFormError('');
     if (editingRecord) {
       setEditingRecord(null);
       setMatchData({ ...EMPTY_MATCH });
@@ -774,6 +988,8 @@ const HuskyScout = ({
     await saveEventAssignments({ ...eventAssignments, [key]: currentSlotMap });
   };
 
+  const selectedAlliance = matchData.alliance === 'blue' ? 'blue' : 'red';
+
   return (
     <div>
       {view === 'menu' && (
@@ -809,8 +1025,9 @@ const HuskyScout = ({
                   disabled={appMode === 'preevent'}
                   onClick={() => {
                     setEditingRecord(null);
+                    setMatchFormError('');
                     setStationSlot(nextAssignedMatch.slot);
-                    setMatchData({ ...EMPTY_MATCH, match: String(nextAssignedMatch.matchNumber), team: nextAssignedMatch.team || '' });
+                    setMatchData({ ...EMPTY_MATCH, match: String(nextAssignedMatch.matchNumber), team: nextAssignedMatch.team || '', alliance: nextAssignedMatch.alliance || 'red', autoStartPos: null });
                     setView('match');
                   }}
                   style={{
@@ -835,9 +1052,11 @@ const HuskyScout = ({
             onClick={() => {
               if (appMode !== 'preevent') {
                 setEditingRecord(null);
+                setMatchFormError('');
                 setMatchData(prev => ({
                   ...prev,
-                  match: prev.match ? prev.match : String(tbaMinMatch)
+                  match: prev.match ? prev.match : String(tbaMinMatch),
+                  autoStartPos: null
                 }));
                 setView('match');
               }
@@ -982,8 +1201,9 @@ const HuskyScout = ({
                     disabled={appMode === 'preevent'}
                     onClick={() => {
                       setEditingRecord(null);
+                      setMatchFormError('');
                       setStationSlot(item.slot);
-                      setMatchData({ ...EMPTY_MATCH, match: String(item.matchNumber), team: item.team || '' });
+                      setMatchData({ ...EMPTY_MATCH, match: String(item.matchNumber), team: item.team || '', alliance: item.alliance || 'red', autoStartPos: null });
                       setView('match');
                     }}
                     style={{ padding: '10px 14px', borderRadius: '12px', border: 'none', backgroundColor: appMode === 'preevent' ? '#334155' : theme.green, color: appMode === 'preevent' ? theme.muted : '#052e16', fontWeight: 'bold', fontSize: '12px', cursor: appMode === 'preevent' ? 'not-allowed' : 'pointer' }}
@@ -1262,7 +1482,23 @@ const HuskyScout = ({
               <div>
                 <label style={{ fontSize: '10px', color: theme.muted }}>TEAM #</label>
                 {teamsInMatch.length > 0 ? (
-                  <select style={styles.input} value={matchData.team} onChange={e => setMatchData({ ...matchData, team: String(e.target.value).trim() })} required>
+                  <select
+                    style={styles.input}
+                    value={matchData.team}
+                    onChange={e => {
+                      const nextTeam = String(e.target.value).trim();
+                      const found = teamsInMatch.find(t => t.team === nextTeam);
+                      const nextAlliance = found ? found.alliance : selectedAlliance;
+                      const allianceChanged = nextAlliance !== selectedAlliance;
+                      setMatchData({
+                        ...matchData,
+                        team: nextTeam,
+                        alliance: nextAlliance,
+                        autoStartPos: allianceChanged ? null : matchData.autoStartPos
+                      });
+                    }}
+                    required
+                  >
                     <option value="" disabled>Select Team...</option>
                     <optgroup label="Red Alliance" style={{ color: '#EF4444' }}>{teamsInMatch.filter(t => t.alliance === 'red').map(t => <option key={t.team} value={t.team} style={{ color: 'white' }}>{t.label}: {t.team}</option>)}</optgroup>
                     <optgroup label="Blue Alliance" style={{ color: '#3B82F6' }}>{teamsInMatch.filter(t => t.alliance === 'blue').map(t => <option key={t.team} value={t.team} style={{ color: 'white' }}>{t.label}: {t.team}</option>)}</optgroup>
@@ -1272,6 +1508,64 @@ const HuskyScout = ({
                 )}
               </div>
             </div>
+
+            <div style={{ marginBottom: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <label style={{ fontSize: '10px', color: matchFormError ? theme.red : theme.muted, fontWeight: '800' }}>
+                  AUTO START POSITION *
+                </label>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setMatchData(prev => ({ ...prev, alliance: 'red', autoStartPos: prev.alliance === 'red' ? prev.autoStartPos : null }))}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '8px',
+                      fontSize: '10px',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      border: `1px solid ${selectedAlliance === 'red' ? theme.red : theme.border}`,
+                      backgroundColor: selectedAlliance === 'red' ? '#EF444433' : '#0F172A',
+                      color: selectedAlliance === 'red' ? theme.red : theme.muted
+                    }}
+                  >
+                    RED
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMatchData(prev => ({ ...prev, alliance: 'blue', autoStartPos: prev.alliance === 'blue' ? prev.autoStartPos : null }))}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '8px',
+                      fontSize: '10px',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      border: `1px solid ${selectedAlliance === 'blue' ? '#3B82F6' : theme.border}`,
+                      backgroundColor: selectedAlliance === 'blue' ? '#3B82F633' : '#0F172A',
+                      color: selectedAlliance === 'blue' ? '#3B82F6' : theme.muted
+                    }}
+                  >
+                    BLUE
+                  </button>
+                </div>
+              </div>
+              <FieldStartPicker
+                alliance={selectedAlliance}
+                value={matchData.autoStartPos}
+                hasError={Boolean(matchFormError)}
+                theme={theme}
+                onChange={pos => {
+                  setMatchFormError('');
+                  setMatchData(prev => ({ ...prev, autoStartPos: pos }));
+                }}
+              />
+              {matchFormError && (
+                <div style={{ color: theme.red, fontSize: '11px', fontWeight: 'bold', marginTop: '4px' }}>
+                  {matchFormError}
+                </div>
+              )}
+            </div>
+
             <Counter label="Auto Pieces" value={matchData.autoPieces} onUpdate={v => setMatchData({ ...matchData, autoPieces: v })} theme={theme} />
             <Counter label="Teleop Pieces" value={matchData.teleopPieces} onUpdate={v => setMatchData({ ...matchData, teleopPieces: v })} theme={theme} />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', marginBottom: '12px' }}>
@@ -1423,6 +1717,7 @@ const HuskyScout = ({
                           <strong style={{ color: '#38BDF8' }}>TBA ANALYTICS:</strong>{' '}
                           CCWM: {stats.ccwm ?? 'N/A'} | DPR: {stats.dpr ?? 'N/A'} | Trend: {trendText} | OPR Rank: {stats.oprRank ? `#${stats.oprRank}` : 'N/A'} ({stats.scheduleFlag || 'Accurate'})
                         </div>
+                        <TeamAutoHeatmap matchRecords={matchesFiltered} theme={theme} styles={styles} />
                         {pits.length > 0 ? (
                           <div style={{ marginBottom: '10px' }}>
                             <h4 style={{ margin: '0 0 6px 0', fontSize: '11px', color: '#3B82F6', fontWeight: '900' }}>PIT DATA</h4>
@@ -1592,3 +1887,4 @@ const HuskyScout = ({
 };
 
 export default HuskyScout;
+
