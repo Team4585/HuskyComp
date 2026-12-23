@@ -1,9 +1,16 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
+import redFieldImg from './red.png';
+import blueFieldImg from './blue.png';
 
 const FIELD_IMAGES = {
-  red: '/red.png',
-  blue: '/blue.png'
+  red: redFieldImg,
+  blue: blueFieldImg
+};
+
+const START_ZONES = {
+  red: { minX: 78, maxX: 95, minY: 6, maxY: 94 },
+  blue: { minX: 78, maxX: 95, minY: 6, maxY: 94 }
 };
 
 const getRecordTimestamp = (item) => {
@@ -138,12 +145,15 @@ const FieldStartPicker = ({ alliance, value, onChange, hasError, theme }) => {
   const [imgFailed, setImgFailed] = useState({ red: false, blue: false });
   const activeAlliance = alliance === 'blue' ? 'blue' : 'red';
   const showFallback = imgFailed[activeAlliance];
+  const zone = START_ZONES[activeAlliance];
 
   const handleTap = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const x = Math.max(0, Math.min(100, parseFloat((((e.clientX - rect.left) / rect.width) * 100).toFixed(1))));
-    const y = Math.max(0, Math.min(100, parseFloat((((e.clientY - rect.top) / rect.height) * 100).toFixed(1))));
+    const rawX = ((e.clientX - rect.left) / rect.width) * 100;
+    const rawY = ((e.clientY - rect.top) / rect.height) * 100;
+    const x = parseFloat(Math.max(zone.minX, Math.min(zone.maxX, rawX)).toFixed(1));
+    const y = parseFloat(Math.max(zone.minY, Math.min(zone.maxY, rawY)).toFixed(1));
     onChange({ x, y });
   };
 
@@ -179,10 +189,25 @@ const FieldStartPicker = ({ alliance, value, onChange, hasError, theme }) => {
             {activeAlliance.toUpperCase()} ALLIANCE FIELD
           </div>
           <div style={{ fontSize: '11px', color: theme.muted, marginTop: '4px' }}>
-            Tap anywhere to set auto start position
+            Tap inside the starting zone
           </div>
         </div>
       )}
+
+      <div
+        style={{
+          position: 'absolute',
+          left: `${zone.minX}%`,
+          top: `${zone.minY}%`,
+          width: `${zone.maxX - zone.minX}%`,
+          height: `${zone.maxY - zone.minY}%`,
+          border: `2px dashed ${activeAlliance === 'red' ? '#EF4444CC' : '#3B82F6CC'}`,
+          backgroundColor: activeAlliance === 'red' ? 'rgba(239, 68, 68, 0.14)' : 'rgba(59, 130, 246, 0.14)',
+          borderRadius: '6px',
+          pointerEvents: 'none',
+          boxSizing: 'border-box'
+        }}
+      />
 
       {value && typeof value.x === 'number' && typeof value.y === 'number' && (
         <div
@@ -191,12 +216,12 @@ const FieldStartPicker = ({ alliance, value, onChange, hasError, theme }) => {
             left: `${value.x}%`,
             top: `${value.y}%`,
             transform: 'translate(-50%, -50%)',
-            width: '18px',
-            height: '18px',
+            width: '16px',
+            height: '16px',
             borderRadius: '50%',
             backgroundColor: activeAlliance === 'red' ? theme.red : '#3B82F6',
-            border: '3px solid white',
-            boxShadow: '0 0 10px rgba(0, 0, 0, 0.85)',
+            border: '2px solid white',
+            boxShadow: '0 0 8px rgba(0, 0, 0, 0.85)',
             pointerEvents: 'none'
           }}
         />
@@ -296,11 +321,11 @@ const TeamAutoHeatmap = ({ matchRecords, theme, styles }) => {
                 position: 'absolute',
                 left: `${pt.x}%`,
                 top: `${pt.y}%`,
-                width: '24%',
+                width: '10%',
                 aspectRatio: '1 / 1',
                 transform: 'translate(-50%, -50%)',
                 borderRadius: '50%',
-                background: 'radial-gradient(circle, rgba(239,68,68,0.68) 0%, rgba(245,158,11,0.42) 38%, rgba(34,197,94,0.18) 70%, rgba(34,197,94,0) 100%)',
+                background: 'radial-gradient(circle, rgba(239,68,68,0.75) 0%, rgba(245,158,11,0.45) 45%, rgba(34,197,94,0.18) 75%, rgba(34,197,94,0) 100%)',
                 mixBlendMode: 'screen'
               }}
             />
@@ -463,6 +488,12 @@ const HuskyScout = ({
           alliance: chosen.alliance,
           autoStartPos: allianceChanged ? null : prev.autoStartPos
         };
+      });
+    } else if (stationSlot.startsWith('blue-') || stationSlot.startsWith('red-')) {
+      const slotAlliance = stationSlot.startsWith('blue-') ? 'blue' : 'red';
+      setMatchData(prev => {
+        if (prev.alliance === slotAlliance) return prev;
+        return { ...prev, alliance: slotAlliance, autoStartPos: null };
       });
     }
   }, [teamsInMatch, stationSlot, editingRecord, eventAssignments, currentUser, matchData.match, setMatchData]);
@@ -1441,7 +1472,20 @@ const HuskyScout = ({
             {!editingRecord && (
               <div style={{ marginBottom: '12px' }}>
                 <label style={{ fontSize: '10px', color: theme.muted, display: 'block', marginBottom: '4px' }}>STATION MODE</label>
-                <select style={styles.input} value={stationSlot} onChange={e => setStationSlot(e.target.value)}>
+                <select
+                  style={styles.input}
+                  value={stationSlot}
+                  onChange={e => {
+                    const nextSlot = e.target.value;
+                    setStationSlot(nextSlot);
+                    if (teamsInMatch.length === 0) {
+                      const nextAlliance = nextSlot.startsWith('blue-') ? 'blue' : (nextSlot.startsWith('red-') ? 'red' : matchData.alliance);
+                      if (nextAlliance !== matchData.alliance) {
+                        setMatchData(prev => ({ ...prev, alliance: nextAlliance, autoStartPos: null }));
+                      }
+                    }
+                  }}
+                >
                   <option value="assigned">Use My Match Assignment</option>
                   <option value="manual">Manual Selection</option>
                   <option value="red-0">Red 1</option>
@@ -1510,45 +1554,9 @@ const HuskyScout = ({
             </div>
 
             <div style={{ marginBottom: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <label style={{ fontSize: '10px', color: matchFormError ? theme.red : theme.muted, fontWeight: '800' }}>
-                  AUTO START POSITION *
-                </label>
-                <div style={{ display: 'flex', gap: '4px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setMatchData(prev => ({ ...prev, alliance: 'red', autoStartPos: prev.alliance === 'red' ? prev.autoStartPos : null }))}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '8px',
-                      fontSize: '10px',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      border: `1px solid ${selectedAlliance === 'red' ? theme.red : theme.border}`,
-                      backgroundColor: selectedAlliance === 'red' ? '#EF444433' : '#0F172A',
-                      color: selectedAlliance === 'red' ? theme.red : theme.muted
-                    }}
-                  >
-                    RED
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMatchData(prev => ({ ...prev, alliance: 'blue', autoStartPos: prev.alliance === 'blue' ? prev.autoStartPos : null }))}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '8px',
-                      fontSize: '10px',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      border: `1px solid ${selectedAlliance === 'blue' ? '#3B82F6' : theme.border}`,
-                      backgroundColor: selectedAlliance === 'blue' ? '#3B82F633' : '#0F172A',
-                      color: selectedAlliance === 'blue' ? '#3B82F6' : theme.muted
-                    }}
-                  >
-                    BLUE
-                  </button>
-                </div>
-              </div>
+              <label style={{ fontSize: '10px', color: matchFormError ? theme.red : theme.muted, fontWeight: '800', display: 'block', marginBottom: '6px' }}>
+                AUTO START POSITION *
+              </label>
               <FieldStartPicker
                 alliance={selectedAlliance}
                 value={matchData.autoStartPos}
@@ -1887,4 +1895,3 @@ const HuskyScout = ({
 };
 
 export default HuskyScout;
-
