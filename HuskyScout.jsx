@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import redFieldImg from './red.png';
-import blueFieldImg from './blue.png';
+import redFieldImg from 'public/red.png';
+import blueFieldImg from 'public/blue.png';
 
 const FIELD_IMAGES = {
   red: redFieldImg,
