@@ -4,6 +4,7 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, doc, setDoc, addDoc, getDocs, deleteDoc, onSnapshot, query, orderBy } from 'firebase/firestore';
 import HuskyScout from './HuskyScout.jsx';
 import HuskyCheck from './HuskyCheck.jsx';
+import HuskyStrat from './HuskyStrat.jsx';
 
 const secureHash = async (username, password) => {
   const msgBuffer = new TextEncoder().encode(username.toLowerCase().trim() + password);
@@ -220,6 +221,8 @@ const HuskyComp = () => {
   const [customOrders, setCustomOrders] = useState({});
   const [teamCategories, setTeamCategories] = useState({});
   const [assignments, setAssignments] = useState({});
+  const [matchStrategies, setMatchStrategies] = useState({});
+  const [stratMatchNum, setStratMatchNum] = useState('');
 
   const [stationSlot, setStationSlot] = useState(() => localStorage.getItem('husky_scout_station') || 'assigned');
   const [matchData, setMatchData] = useState({ ...EMPTY_MATCH });
@@ -311,6 +314,7 @@ const HuskyComp = () => {
 
   useEffect(() => {
     manualMatchOverrideRef.current = false;
+    setStratMatchNum('');
     setMatches([]);
     setOprs({});
     setDprs({});
@@ -375,6 +379,8 @@ const HuskyComp = () => {
       if (savedOrders) setCustomOrders(JSON.parse(savedOrders));
       const savedAssignments = localStorage.getItem('husky_scout_assignments');
       if (savedAssignments) setAssignments(JSON.parse(savedAssignments));
+      const savedStrategies = localStorage.getItem('husky_strat_strategies');
+      if (savedStrategies) setMatchStrategies(JSON.parse(savedStrategies));
 
       const savedCompCheck = localStorage.getItem('husky_check_live_comp');
       if (savedCompCheck) {
@@ -408,6 +414,10 @@ const HuskyComp = () => {
   useEffect(() => {
     if (Object.keys(assignments).length > 0) safeSetStorage('husky_scout_assignments', assignments);
   }, [assignments]);
+
+  useEffect(() => {
+    if (Object.keys(matchStrategies).length > 0) safeSetStorage('husky_strat_strategies', matchStrategies);
+  }, [matchStrategies]);
 
   useEffect(() => {
     safeSetStorage('husky_scout_station', stationSlot);
@@ -503,6 +513,23 @@ const HuskyComp = () => {
         const data = docSnap.data();
         if (data.assignments) {
           setAssignments(prev => ({ ...prev, [resolvedEvent]: data.assignments }));
+        }
+      }
+    });
+    return () => unsub();
+  }, [db, resolvedEvent]);
+
+  useEffect(() => {
+    if (!db || !resolvedEvent) return;
+    const unsub = onSnapshot(doc(db, 'match_strategies', resolvedEvent), (docSnap) => {
+      if (docSnap.exists() && !docSnap.metadata.hasPendingWrites) {
+        const data = docSnap.data();
+        if (data.strategies) {
+          setMatchStrategies(prev => {
+            const next = { ...prev, [resolvedEvent]: data.strategies };
+            safeSetStorage('husky_strat_strategies', next);
+            return next;
+          });
         }
       }
     });
@@ -665,9 +692,14 @@ const HuskyComp = () => {
             await setDoc(doc(db, 'batteryStates', op.batteryName), { status: op.status, updatedAt: op.updatedAt });
           } else if (op.type === 'checklist') {
             await setDoc(doc(db, op.collectionName, 'singleton_state'), op.syncObj);
+          } else if (op.type === 'strategy') {
+            await setDoc(doc(db, 'match_strategies', op.eventKey), {
+              strategies: { [op.matchNum]: op.data },
+              updatedAt: Date.now()
+            }, { merge: true });
           }
         } catch (e) {
-          setSyncError(e.message || 'Failed to sync checklist data with Firebase.');
+          setSyncError(e.message || 'Failed to sync offline data with Firebase.');
           remaining.push(op);
         }
       }
@@ -878,6 +910,47 @@ const HuskyComp = () => {
     return assignments[resolvedEvent] || {};
   }, [assignments, resolvedEvent]);
 
+  const eventStrategies = useMemo(() => {
+    return matchStrategies[resolvedEvent] || {};
+  }, [matchStrategies, resolvedEvent]);
+
+  const saveMatchStrategy = async (matchNum, strategyObj) => {
+    if (!isLead) return;
+    const key = String(matchNum);
+    const cleanStrategy = sanitizeForFirestore({
+      ...strategyObj,
+      updatedBy: currentUser,
+      updatedAt: Date.now()
+    });
+
+    setMatchStrategies(prev => {
+      const currentEvent = prev[resolvedEvent] || {};
+      const next = { ...prev, [resolvedEvent]: { ...currentEvent, [key]: cleanStrategy } };
+      safeSetStorage('husky_strat_strategies', next);
+      return next;
+    });
+
+    if (db && isOnline && resolvedEvent) {
+      try {
+        await setDoc(doc(db, 'match_strategies', resolvedEvent), {
+          strategies: { [key]: cleanStrategy },
+          updatedAt: Date.now()
+        }, { merge: true });
+        return true;
+      } catch (e) {
+        console.error('Error syncing strategy', e);
+      }
+    }
+
+    setCheckPendingQueue(prev => {
+      const filtered = prev.filter(op => !(op.type === 'strategy' && op.eventKey === resolvedEvent && op.matchNum === key));
+      const next = [...filtered, { type: 'strategy', eventKey: resolvedEvent, matchNum: key, data: cleanStrategy }];
+      safeSetStorage('husky_check_pending_queue', next);
+      return next;
+    });
+    return true;
+  };
+
   const saveEventAssignments = async (updatedEventAssignments) => {
     setAssignments(prev => ({ ...prev, [resolvedEvent]: updatedEventAssignments }));
     if (db && isOnline && resolvedEvent) {
@@ -990,6 +1063,7 @@ const HuskyComp = () => {
           status: 'completed',
           clockTime,
           completedOnTba,
+          statusNote: '✓ Pit Done',
           timeLabel: clockTime ? `${clockTime} · ✓ Pit Done` : '✓ Pit Done',
           predictedTime: targetEpoch
         };
@@ -1001,6 +1075,7 @@ const HuskyComp = () => {
           status: 'missed',
           clockTime,
           completedOnTba,
+          statusNote: 'Completed on TBA',
           timeLabel: clockTime ? `${clockTime} · Completed on TBA` : 'Completed on TBA',
           predictedTime: targetEpoch
         };
@@ -1018,6 +1093,7 @@ const HuskyComp = () => {
           status: 'upcoming',
           clockTime,
           completedOnTba: false,
+          statusNote: countdown,
           timeLabel: clockTime ? `${clockTime} · ${countdown}` : countdown,
           predictedTime: targetEpoch
         };
@@ -1028,6 +1104,7 @@ const HuskyComp = () => {
         status: 'scheduled',
         clockTime,
         completedOnTba: false,
+        statusNote: 'Checklist Before Start',
         timeLabel: clockTime ? `${clockTime} · Checklist Before Start` : 'Checklist Before Start',
         predictedTime: targetEpoch
       };
@@ -1037,6 +1114,13 @@ const HuskyComp = () => {
   const activeMatchObj = useMemo(() => {
     return schedule.find(m => m.status === 'upcoming') || { matchNum: null, timeLabel: 'Checklist Before Start', clockTime: '', completedOnTba: false, predictedTime: null };
   }, [schedule]);
+
+  useEffect(() => {
+    if (!stratMatchNum && ourMatches.length > 0) {
+      const nextUnplayed = ourMatches.find(m => !isMatchCompletedOnTba(m));
+      setStratMatchNum(String(nextUnplayed ? nextUnplayed.match_number : ourMatches[0].match_number));
+    }
+  }, [ourMatches, stratMatchNum]);
 
   useEffect(() => {
     if (!isPracticeMode && !manualMatchOverrideRef.current) {
@@ -1464,6 +1548,7 @@ const HuskyComp = () => {
   };
 
   const checkedCount = currentChecklist.filter(c => c.checked).length;
+  const savedStratCount = Object.keys(eventStrategies).length;
 
   if (!currentUser) {
     return (
@@ -1524,16 +1609,16 @@ const HuskyComp = () => {
       </header>
 
       {(activeSection !== 'home' || showOurMatches) && (
-        <nav style={{ maxWidth: '500px', margin: '0 auto 14px auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <nav style={{ maxWidth: '500px', margin: '0 auto 14px auto', display: 'flex', gap: '6px', alignItems: 'center' }}>
           <button
             type="button"
             onClick={() => { setShowOurMatches(false); setActiveSection('home'); }}
             style={{
-              padding: '10px 12px',
+              padding: '10px',
               borderRadius: '12px',
               fontWeight: 'bold',
               cursor: 'pointer',
-              fontSize: '12px',
+              fontSize: '11px',
               backgroundColor: '#0F172A',
               color: theme.muted,
               border: `1px solid ${theme.border}`,
@@ -1545,16 +1630,23 @@ const HuskyComp = () => {
           <button
             type="button"
             onClick={() => { setShowOurMatches(false); setActiveSection('scout'); }}
-            style={styles.pickerBtn(activeSection === 'scout' && !showOurMatches)}
+            style={{ ...styles.pickerBtn(activeSection === 'scout' && !showOurMatches), padding: '10px 6px', fontSize: '11px' }}
           >
-            HUSKYSCOUT
+            SCOUT
           </button>
           <button
             type="button"
             onClick={() => { setShowOurMatches(false); setActiveSection('check'); }}
-            style={styles.pickerBtn(activeSection === 'check' && !showOurMatches)}
+            style={{ ...styles.pickerBtn(activeSection === 'check' && !showOurMatches), padding: '10px 6px', fontSize: '11px' }}
           >
-            HUSKYCHECK
+            CHECK
+          </button>
+          <button
+            type="button"
+            onClick={() => { setShowOurMatches(false); setActiveSection('strat'); }}
+            style={{ ...styles.pickerBtn(activeSection === 'strat' && !showOurMatches), padding: '10px 6px', fontSize: '11px' }}
+          >
+            STRAT
           </button>
         </nav>
       )}
@@ -1619,6 +1711,7 @@ const HuskyComp = () => {
                 const isRed = redTeams.includes('4585');
                 const schedItem = schedule.find(s => String(s.matchNum) === String(m.match_number));
                 const matchTime = formatMatchClock(m.actual_time || m.predicted_time || m.time);
+                const hasStrat = Boolean(eventStrategies[String(m.match_number)]);
                 return (
                   <div key={m.match_number} style={{ ...styles.card, borderLeft: `4px solid ${isRed ? '#EF4444' : '#3B82F6'}` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px', gap: '8px' }}>
@@ -1649,7 +1742,7 @@ const HuskyComp = () => {
                     </div>
                     {schedItem && schedItem.status !== 'completed' && (
                       <div style={{ fontSize: '11px', color: schedItem.status === 'upcoming' ? theme.amber : theme.muted, marginBottom: '8px', fontWeight: '700' }}>
-                        {schedItem.timeLabel}
+                        {schedItem.statusNote}
                       </div>
                     )}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -1662,15 +1755,24 @@ const HuskyComp = () => {
                         {blueTeams.map(num => <div key={num} style={{ fontSize: '13px', fontWeight: num === '4585' ? 'bold' : 'normal', color: num === '4585' ? theme.green : 'white' }}>Team {num} {num === '4585' && '★'}</div>)}
                       </div>
                     </div>
-                    {schedItem?.status === 'upcoming' && !isEventEnded && (
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
                       <button
                         type="button"
-                        onClick={() => { setShowOurMatches(false); setActiveSection('check'); setCheckTab('check'); }}
-                        style={{ ...styles.btn, marginTop: '10px', padding: '10px', fontSize: '12px' }}
+                        onClick={() => { setStratMatchNum(String(m.match_number)); setShowOurMatches(false); setActiveSection('strat'); }}
+                        style={{ ...styles.btnOutline, padding: '9px', fontSize: '12px', borderColor: '#8B5CF6', color: '#C4B5FD', flex: 1 }}
                       >
-                        Open Pit Checklist →
+                        {hasStrat ? 'View Strat ✓ →' : 'Strat →'}
                       </button>
-                    )}
+                      {schedItem?.status === 'upcoming' && !isEventEnded && (
+                        <button
+                          type="button"
+                          onClick={() => { setShowOurMatches(false); setActiveSection('check'); setCheckTab('check'); }}
+                          style={{ ...styles.btn, padding: '9px', fontSize: '12px', flex: 1 }}
+                        >
+                          Pit Checklist →
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })
@@ -1875,18 +1977,29 @@ const HuskyComp = () => {
                   {isEventEnded ? 'Event Completed' : `${checkedCount}/${currentChecklist.length} Checked · ${currentSessionLabel}`}
                 </div>
               </button>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => setShowOurMatches(true)}
-              style={styles.tile('#EC4899')}
-            >
-              <div style={{ fontSize: '14px', fontWeight: '900' }}>4585 MATCHES</div>
-              <div style={{ fontSize: '11px', color: theme.muted }}>
-                {ourMatches.length > 0 ? `${ourMatches.length} Matches (QM ${ourMatches[0].match_number}+)` : 'No matches loaded'}
-              </div>
-            </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection('strat')}
+                style={styles.tile('#8B5CF6')}
+              >
+                <div style={{ fontSize: '15px', fontWeight: '900' }}>HUSKYSTRAT</div>
+                <div style={{ fontSize: '11px', color: theme.muted }}>
+                  {savedStratCount > 0 ? `${savedStratCount} Saved Plans · Board` : 'Matchup & Whiteboard'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowOurMatches(true)}
+                style={styles.tile('#EC4899')}
+              >
+                <div style={{ fontSize: '15px', fontWeight: '900' }}>4585 MATCHES</div>
+                <div style={{ fontSize: '11px', color: theme.muted }}>
+                  {ourMatches.length > 0 ? `${ourMatches.length} Matches (QM ${ourMatches[0].match_number}+)` : 'No matches loaded'}
+                </div>
+              </button>
+            </div>
           </div>
         ) : activeSection === 'scout' ? (
           <HuskyScout
@@ -1934,7 +2047,7 @@ const HuskyComp = () => {
             theme={theme}
             styles={styles}
           />
-        ) : (
+        ) : activeSection === 'check' ? (
           <HuskyCheck
             isLead={isLead}
             isPracticeMode={isPracticeMode}
@@ -1969,6 +2082,26 @@ const HuskyComp = () => {
             notificationPermission={notificationPermission}
             enableSystemNotifications={enableSystemNotifications}
             parseBatteryFromQr={parseBatteryFromQr}
+            theme={theme}
+            styles={styles}
+          />
+        ) : (
+          <HuskyStrat
+            isLead={isLead}
+            isOnline={isOnline}
+            resolvedEvent={resolvedEvent}
+            matches={matches}
+            ourMatches={ourMatches}
+            schedule={schedule}
+            oprs={oprs}
+            dprs={dprs}
+            ccwms={ccwms}
+            rankings={rankings}
+            history={history}
+            eventStrategies={eventStrategies}
+            saveMatchStrategy={saveMatchStrategy}
+            stratMatchNum={stratMatchNum}
+            setStratMatchNum={setStratMatchNum}
             theme={theme}
             styles={styles}
           />
