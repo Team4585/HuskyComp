@@ -1,16 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import fullFieldImg from '/full.png';
+import fullFieldImg from './full.png';
 
 const GOAL_OPTIONS = ['Push All RPs', 'Focus Win + Key RP', 'Focus Win', 'Defense + Steal RPs'];
 const ROLE_OPTIONS = ['Main Scorer', 'Secondary / Feeder', 'Defense', 'Flex'];
 const LANE_OPTIONS = ['Top', 'Mid', 'Bottom'];
-const PEN_COLORS = [
-  { id: 'green', label: '4585', color: '#22C55E' },
-  { id: 'blue', label: 'Partner 1', color: '#38BDF8' },
-  { id: 'amber', label: 'Partner 2', color: '#F59E0B' },
-  { id: 'red', label: 'Partner 3', color: '#EF4444' },
-  { id: 'white', label: 'Opponent', color: '#F8FAFC' }
-];
 
 const RISK_KEYWORDS = ['brownout', 'tip', 'broke', 'broken', 'dead', 'no auto', 'slow', 'jam', 'disconnect', 'bypass', 'burn', 'fail'];
 const STRENGTH_KEYWORDS = ['fast', 'accurate', 'good auto', 'consistent', 'strong defense', 'good defense', 'climb'];
@@ -35,8 +28,6 @@ const calculateScore = (auto, teleop, climb) => {
 
 const isMatchCompletedOnTba = (match) => {
   if (!match) return false;
-  if (match.actual_time) return true;
-  if (match.post_result_time) return true;
   const redScore = match?.alliances?.red?.score;
   const blueScore = match?.alliances?.blue?.score;
   return (typeof redScore === 'number' && redScore >= 0) || (typeof blueScore === 'number' && blueScore >= 0);
@@ -95,6 +86,7 @@ const HuskyStrat = ({
   const [penColor, setPenColor] = useState('#22C55E');
   const [activeStroke, setActiveStroke] = useState(null);
   const [fullImgFailed, setFullImgFailed] = useState(false);
+  const [aspectRatio, setAspectRatio] = useState(2.1);
   const [saveToast, setSaveToast] = useState('');
   const [draftPlan, setDraftPlan] = useState(() => buildEmptyPlan(['4585']));
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -102,6 +94,9 @@ const HuskyStrat = ({
   const svgRef = useRef(null);
   const expandedSvgRef = useRef(null);
   const drawingPointerRef = useRef(null);
+  const currentKeyRef = useRef('');
+
+  const activeMatchKey = String(stratMatchNum || '1').trim() || '1';
 
   useEffect(() => {
     if (boardExpanded) {
@@ -112,8 +107,6 @@ const HuskyStrat = ({
       };
     }
   }, [boardExpanded]);
-
-  const activeMatchKey = String(stratMatchNum || '1').trim() || '1';
 
   const currentTbaMatch = useMemo(() => {
     return ourMatches.find(m => String(m.match_number) === activeMatchKey) ||
@@ -138,6 +131,19 @@ const HuskyStrat = ({
     if (currentTbaMatch) return getAllianceTeams(currentTbaMatch, oppAllianceSide);
     return customOppTeams.map(t => String(t).trim()).filter(Boolean);
   }, [currentTbaMatch, oppAllianceSide, customOppTeams]);
+
+  const penColors = useMemo(() => {
+    const partners = ourTeams.filter(t => t !== '4585');
+    const p1 = partners[0] ? `Team ${partners[0]}` : 'Partner 1';
+    const p2 = partners[1] ? `Team ${partners[1]}` : 'Partner 2';
+    return [
+      { id: 'green', label: 'Team 4585', color: '#22C55E' },
+      { id: 'blue', label: p1, color: '#38BDF8' },
+      { id: 'amber', label: p2, color: '#F59E0B' },
+      { id: 'red', label: 'Opponent', color: '#EF4444' },
+      { id: 'white', label: 'Note', color: '#F8FAFC' }
+    ];
+  }, [ourTeams]);
 
   const teamProfiles = useMemo(() => {
     const map = {};
@@ -282,6 +288,7 @@ const HuskyStrat = ({
     const oppSorted = [...oppProfiles].sort((a, b) => b.power - a.power);
     const topThreat = oppSorted[0] || null;
     const oppTopShare = oppTotal > 0 && topThreat ? Math.round((topThreat.power / oppTotal) * 100) : 0;
+    const isCarry = Boolean(topThreat && oppTopShare > 48 && topThreat.power >= 25);
 
     const similarMatches = [];
     if (ourProfiles.length > 0 && oppProfiles.length > 0) {
@@ -349,8 +356,8 @@ const HuskyStrat = ({
     else if (margin >= -6) goal = 'Focus Win';
     else goal = 'Defense + Steal RPs';
 
-    if (margin < -5 || (margin < 6 && oppTopShare >= 42)) {
-      defenseBias += 1.5;
+    if (margin < 4 && isCarry) {
+      defenseBias += 1.8;
     }
 
     const callouts = [];
@@ -365,7 +372,7 @@ const HuskyStrat = ({
           defenseBias += 2.5;
           if (goal === 'Push All RPs' || goal === 'Focus Win + Key RP') goal = 'Focus Win';
           else goal = 'Defense + Steal RPs';
-          callouts.push(`Past Loss QM ${bestSimilar.matchNumber} (${bestSimilar.similarity}% similar · ${bestSimilar.ourScore}-${bestSimilar.oppScore}) lacked defense — assigning dedicated defender to top threat.`);
+          callouts.push(`Past Loss QM ${bestSimilar.matchNumber} (${bestSimilar.similarity}% similar · ${bestSimilar.ourScore}-${bestSimilar.oppScore}) lacked defense — assigning defender to top threat.`);
         }
       } else if (bestSimilar.outcome === 'won') {
         if (bestSimilar.usedDefense) defenseBias += 1.5;
@@ -375,11 +382,13 @@ const HuskyStrat = ({
       }
     }
 
+    const shouldPlayDefense = margin < 4 && (goal === 'Defense + Steal RPs' || defenseBias > 0.5);
+
     const assignedRoles = {};
     if (ourProfiles.length === 3) {
       let bestPerm = null;
       let bestScore = -Infinity;
-      const roleSet = (goal === 'Defense + Steal RPs' || (goal === 'Focus Win' && defenseBias > 0.5))
+      const roleSet = shouldPlayDefense
         ? ['Main Scorer', 'Secondary / Feeder', 'Defense']
         : ['Main Scorer', 'Secondary / Feeder', 'Flex'];
 
@@ -409,7 +418,7 @@ const HuskyStrat = ({
     } else {
       const sortedOurs = [...ourProfiles].sort((a, b) => b.power - a.power);
       sortedOurs.forEach((p, idx) => {
-        assignedRoles[p.team] = idx === 0 ? 'Main Scorer' : (idx === 1 ? 'Secondary / Feeder' : 'Defense');
+        assignedRoles[p.team] = idx === 0 ? 'Main Scorer' : (idx === 1 ? 'Secondary / Feeder' : (shouldPlayDefense ? 'Defense' : 'Flex'));
       });
     }
 
@@ -452,8 +461,12 @@ const HuskyStrat = ({
       }
     });
 
-    if (topThreat && oppTopShare >= 38) {
-      callouts.push(`Opp ${topThreat.team} drives ${oppTopShare}% of opponent scoring (${topThreat.power} est pts) — prime defense target.`);
+    if (isCarry) {
+      if (shouldPlayDefense) {
+        callouts.push(`Opp ${topThreat.team} carries ${oppTopShare}% of opponent scoring (${topThreat.power} est pts) — prime defense target.`);
+      } else {
+        callouts.push(`Opp ${topThreat.team} carries ${oppTopShare}% of opponent scoring (${topThreat.power} est pts) — Triple Offense recommended to secure maximum RPs.`);
+      }
     }
 
     const outlookLabel = margin >= 15
@@ -466,7 +479,8 @@ const HuskyStrat = ({
       margin,
       outlookLabel,
       goal,
-      topThreat: topThreat ? topThreat.team : '',
+      shouldPlayDefense,
+      topThreat: shouldPlayDefense && isCarry ? topThreat.team : '',
       assignedRoles,
       assignedLanes,
       callouts,
@@ -475,6 +489,13 @@ const HuskyStrat = ({
   }, [ourTeams, oppTeams, teamProfiles, ourMatches, activeMatchKey, oprs, eventStrategies, history, resolvedEvent]);
 
   useEffect(() => {
+    const isMatchSwitched = currentKeyRef.current !== activeMatchKey;
+    if (isMatchSwitched) {
+      currentKeyRef.current = activeMatchKey;
+    } else if (hasUnsavedChanges) {
+      return;
+    }
+
     const saved = eventStrategies[activeMatchKey];
     if (saved) {
       const mergedRoles = {};
@@ -716,7 +737,7 @@ const HuskyStrat = ({
 
           {isLead && (
             <div style={{ display: 'flex', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
-              {PEN_COLORS.map(p => (
+              {penColors.map(p => (
                 <button
                   key={p.id}
                   type="button"
@@ -746,21 +767,21 @@ const HuskyStrat = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              overflow: 'hidden'
+              overflow: 'hidden',
+              touchAction: isLead ? 'none' : 'auto'
             }}
           >
             <div
               style={{
                 position: 'relative',
-                display: 'inline-block',
-                maxWidth: '100%',
-                maxHeight: '100%',
+                width: '100%',
+                maxWidth: `calc((100vh - ${isLead ? '120px' : '70px'}) * ${aspectRatio})`,
+                aspectRatio: `${aspectRatio}`,
+                backgroundColor: '#0F172A',
                 borderRadius: '12px',
                 overflow: 'hidden',
-                border: `1px solid ${theme.border}`,
-                backgroundColor: '#0F172A',
-                width: fullImgFailed ? '100%' : 'auto',
-                height: fullImgFailed ? '100%' : 'auto'
+                boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
+                touchAction: isLead ? 'none' : 'auto'
               }}
             >
               {!fullImgFailed ? (
@@ -768,18 +789,22 @@ const HuskyStrat = ({
                   src={fullFieldImg}
                   alt="full-field-whiteboard-expanded"
                   onError={() => setFullImgFailed(true)}
+                  onLoad={(e) => {
+                    if (e.target.naturalWidth && e.target.naturalHeight) {
+                      setAspectRatio(parseFloat((e.target.naturalWidth / e.target.naturalHeight).toFixed(3)));
+                    }
+                  }}
                   style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
                     display: 'block',
-                    maxWidth: '100%',
-                    maxHeight: isLead ? 'calc(100vh - 108px)' : 'calc(100vh - 64px)',
-                    width: 'auto',
-                    height: 'auto',
                     pointerEvents: 'none',
                     userSelect: 'none'
                   }}
                 />
               ) : (
-                <div style={{ width: '100%', height: '100%', minHeight: '240px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+                <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
                   <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', backgroundColor: '#334155' }} />
                   <div style={{ position: 'absolute', left: '12%', top: 0, bottom: 0, width: '2px', backgroundColor: '#EF444455' }} />
                   <div style={{ position: 'absolute', right: '12%', top: 0, bottom: 0, width: '2px', backgroundColor: '#3B82F655' }} />
@@ -1072,7 +1097,7 @@ const HuskyStrat = ({
 
         {isLead && (
           <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', flexWrap: 'wrap', padding: '0 4px' }}>
-            {PEN_COLORS.map(p => (
+            {penColors.map(p => (
               <button
                 key={p.id}
                 type="button"
@@ -1099,11 +1124,12 @@ const HuskyStrat = ({
           style={{
             position: 'relative',
             width: '100%',
+            aspectRatio: `${aspectRatio}`,
             borderRadius: '12px',
             overflow: 'hidden',
             border: `1px solid ${theme.border}`,
             backgroundColor: '#0F172A',
-            minHeight: fullImgFailed ? '240px' : 'auto'
+            touchAction: isLead ? 'none' : 'auto'
           }}
         >
           {!fullImgFailed ? (
@@ -1111,10 +1137,15 @@ const HuskyStrat = ({
               src={fullFieldImg}
               alt="full-field-whiteboard"
               onError={() => setFullImgFailed(true)}
-              style={{ width: '100%', display: 'block', pointerEvents: 'none', userSelect: 'none' }}
+              onLoad={(e) => {
+                if (e.target.naturalWidth && e.target.naturalHeight) {
+                  setAspectRatio(parseFloat((e.target.naturalWidth / e.target.naturalHeight).toFixed(3)));
+                }
+              }}
+              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block', pointerEvents: 'none', userSelect: 'none' }}
             />
           ) : (
-            <div style={{ height: '240px', width: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+            <div style={{ height: '100%', width: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
               <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', backgroundColor: '#334155' }} />
               <div style={{ position: 'absolute', left: '12%', top: 0, bottom: 0, width: '2px', backgroundColor: '#EF444455' }} />
               <div style={{ position: 'absolute', right: '12%', top: 0, bottom: 0, width: '2px', backgroundColor: '#3B82F655' }} />

@@ -526,7 +526,12 @@ const HuskyComp = () => {
         const data = docSnap.data();
         if (data.strategies) {
           setMatchStrategies(prev => {
-            const next = { ...prev, [resolvedEvent]: data.strategies };
+            const currentEvent = { ...(prev[resolvedEvent] || {}), ...data.strategies };
+            const pendingOps = checkPendingQueue.filter(op => op.type === 'strategy' && op.eventKey === resolvedEvent);
+            pendingOps.forEach(op => {
+              currentEvent[op.matchNum] = op.data;
+            });
+            const next = { ...prev, [resolvedEvent]: currentEvent };
             safeSetStorage('husky_strat_strategies', next);
             return next;
           });
@@ -534,7 +539,7 @@ const HuskyComp = () => {
       }
     });
     return () => unsub();
-  }, [db, resolvedEvent]);
+  }, [db, resolvedEvent, checkPendingQueue]);
 
   useEffect(() => {
     if (!db) return;
@@ -1729,7 +1734,7 @@ const HuskyComp = () => {
                             padding: '3px 7px',
                             borderRadius: '6px',
                             backgroundColor: schedItem.status === 'completed' ? '#22C55E22' : (schedItem.status === 'upcoming' ? '#F59E0B22' : '#0F172A'),
-                            color: schedItem.status === 'completed' ? theme.green : (schedItem.status === 'upcoming' ? theme.amber : theme.muted),
+                            color: schedItem.status === 'completed' ? theme.green : (schedItem.status === 'missed' ? theme.muted : (schedItem.status === 'upcoming' ? theme.amber : theme.muted)),
                             border: `1px solid ${schedItem.status === 'completed' ? '#22C55E55' : (schedItem.status === 'upcoming' ? '#F59E0B55' : theme.border)}`
                           }}>
                             {schedItem.status === 'completed' ? '✓ Pit Done' : (schedItem.status === 'missed' ? 'Completed' : (schedItem.status === 'upcoming' ? 'Checklist Due' : 'Before Start'))}
@@ -1977,7 +1982,9 @@ const HuskyComp = () => {
                   {isEventEnded ? 'Event Completed' : `${checkedCount}/${currentChecklist.length} Checked · ${currentSessionLabel}`}
                 </div>
               </button>
+            </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <button
                 type="button"
                 onClick={() => setActiveSection('strat')}
@@ -1994,7 +2001,7 @@ const HuskyComp = () => {
                 onClick={() => setShowOurMatches(true)}
                 style={styles.tile('#EC4899')}
               >
-                <div style={{ fontSize: '15px', fontWeight: '900' }}>4585 MATCHES</div>
+                <div style={{ fontSize: '14px', fontWeight: '900' }}>4585 MATCHES</div>
                 <div style={{ fontSize: '11px', color: theme.muted }}>
                   {ourMatches.length > 0 ? `${ourMatches.length} Matches (QM ${ourMatches[0].match_number}+)` : 'No matches loaded'}
                 </div>

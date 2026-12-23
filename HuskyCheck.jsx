@@ -60,7 +60,7 @@ const HuskyCheck = ({
   const canEdit = isLead && !isEventEnded;
   const isSubmitLocked = isEventEnded || targetMatchCompletedOnTba;
   const isInSchedule = schedule.some(s => String(s.matchNum) === String(targetMatchInput));
-  const showCustomInput = !isPracticeMode && (schedule.length === 0 || customMatchMode || (!isInSchedule && Boolean(targetMatchInput)));
+  const showCustomInput = !isPracticeMode && (schedule.length === 0 || customMatchMode || !isInSchedule);
 
   const stopScanner = () => {
     if (scanTimerRef.current) {
@@ -422,7 +422,7 @@ const HuskyCheck = ({
                           border: 'none',
                           color: 'white',
                           backgroundColor: item.isFlagged ? theme.red : '#334155',
-                          cursor: canEdit ? 'pointer' : 'not-allowed'
+                          cursor: canEdit ? 'pointer' : 'default'
                         }}
                       >
                         ALERT
@@ -433,7 +433,7 @@ const HuskyCheck = ({
                       checked={item.checked}
                       disabled={!canEdit}
                       onChange={() => handleCheckToggle(item.id)}
-                      style={{ width: '22px', height: '22px', accentColor: theme.green, cursor: canEdit ? 'pointer' : 'not-allowed' }}
+                      style={{ width: '22px', height: '22px', accentColor: theme.green, cursor: canEdit ? 'pointer' : 'default' }}
                     />
                   </div>
                 </div>
