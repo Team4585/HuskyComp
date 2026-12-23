@@ -8,8 +8,8 @@ const PEN_COLORS = [
   { id: 'green', label: '4585', color: '#22C55E' },
   { id: 'blue', label: 'Partner 1', color: '#38BDF8' },
   { id: 'amber', label: 'Partner 2', color: '#F59E0B' },
-  { id: 'red', label: 'Defense', color: '#EF4444' },
-  { id: 'white', label: 'Note', color: '#F8FAFC' }
+  { id: 'red', label: 'Partner 3', color: '#EF4444' },
+  { id: 'white', label: 'Opponent', color: '#F8FAFC' }
 ];
 
 const RISK_KEYWORDS = ['brownout', 'tip', 'broke', 'broken', 'dead', 'no auto', 'slow', 'jam', 'disconnect', 'bypass', 'burn', 'fail'];
@@ -88,6 +88,7 @@ const HuskyStrat = ({
   styles
 }) => {
   const [partnerHuddle, setPartnerHuddle] = useState(false);
+  const [boardExpanded, setBoardExpanded] = useState(false);
   const [customOurTeams, setCustomOurTeams] = useState(['4585', '', '']);
   const [customOppTeams, setCustomOppTeams] = useState(['', '', '']);
   const [customAlliance, setCustomAlliance] = useState('red');
@@ -99,7 +100,18 @@ const HuskyStrat = ({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   const svgRef = useRef(null);
+  const expandedSvgRef = useRef(null);
   const drawingPointerRef = useRef(null);
+
+  useEffect(() => {
+    if (boardExpanded) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
+    }
+  }, [boardExpanded]);
 
   const activeMatchKey = String(stratMatchNum || '1').trim() || '1';
 
@@ -539,8 +551,9 @@ const HuskyStrat = ({
   };
 
   const getSvgCoords = (e) => {
-    if (!svgRef.current) return null;
-    const rect = svgRef.current.getBoundingClientRect();
+    const targetSvg = boardExpanded ? expandedSvgRef.current : svgRef.current;
+    if (!targetSvg) return null;
+    const rect = targetSvg.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const x = parseFloat(Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)).toFixed(2));
     const y = parseFloat(Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)).toFixed(2));
@@ -617,8 +630,168 @@ const HuskyStrat = ({
   const allStrokesToRender = activeStroke ? [...(draftPlan.strokes || []), activeStroke] : (draftPlan.strokes || []);
   const isSavedForThisMatch = Boolean(eventStrategies[activeMatchKey]);
 
+  const renderSvgOverlay = (refObj, strokeWidthVal) => (
+    <svg
+      ref={refObj}
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishStroke}
+      onPointerCancel={finishStroke}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        touchAction: isLead ? 'none' : 'auto',
+        pointerEvents: isLead ? 'auto' : 'none',
+        cursor: isLead ? 'crosshair' : 'default'
+      }}
+    >
+      {allStrokesToRender.map((stroke, idx) => (
+        <polyline
+          key={idx}
+          fill="none"
+          stroke={stroke.color}
+          strokeWidth={strokeWidthVal}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={(stroke.points || []).map(p => `${p.x},${p.y}`).join(' ')}
+        />
+      ))}
+    </svg>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {boardExpanded && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            backgroundColor: theme.bg,
+            display: 'flex',
+            flexDirection: 'column',
+            padding: '10px',
+            boxSizing: 'border-box',
+            gap: '8px'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <span style={{ fontSize: '13px', fontWeight: '900', color: '#C4B5FD' }}>
+              QM {activeMatchKey} · WHITEBOARD
+            </span>
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+              {isLead && (
+                <>
+                  <button
+                    type="button"
+                    disabled={(draftPlan.strokes || []).length === 0}
+                    onClick={handleUndoStroke}
+                    style={{ padding: '6px 10px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.card, color: (draftPlan.strokes || []).length === 0 ? theme.border : 'white', fontSize: '11px', fontWeight: 'bold', cursor: (draftPlan.strokes || []).length === 0 ? 'not-allowed' : 'pointer' }}
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    disabled={(draftPlan.strokes || []).length === 0}
+                    onClick={handleClearStrokes}
+                    style={{ padding: '6px 10px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.card, color: (draftPlan.strokes || []).length === 0 ? theme.border : theme.red, fontSize: '11px', fontWeight: 'bold', cursor: (draftPlan.strokes || []).length === 0 ? 'not-allowed' : 'pointer' }}
+                  >
+                    Clear
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setBoardExpanded(false)}
+                style={{ padding: '6px 12px', borderRadius: '8px', border: 'none', backgroundColor: theme.green, color: '#052e16', fontSize: '12px', fontWeight: '900', cursor: 'pointer' }}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+
+          {isLead && (
+            <div style={{ display: 'flex', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
+              {PEN_COLORS.map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setPenColor(p.color)}
+                  style={{
+                    flex: 1,
+                    padding: '6px 4px',
+                    borderRadius: '8px',
+                    fontSize: '11px',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                    border: `2px solid ${penColor === p.color ? p.color : theme.border}`,
+                    backgroundColor: penColor === p.color ? `${p.color}22` : theme.card,
+                    color: p.color
+                  }}
+                >
+                  ● {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden'
+            }}
+          >
+            <div
+              style={{
+                position: 'relative',
+                display: 'inline-block',
+                maxWidth: '100%',
+                maxHeight: '100%',
+                borderRadius: '12px',
+                overflow: 'hidden',
+                border: `1px solid ${theme.border}`,
+                backgroundColor: '#0F172A',
+                width: fullImgFailed ? '100%' : 'auto',
+                height: fullImgFailed ? '100%' : 'auto'
+              }}
+            >
+              {!fullImgFailed ? (
+                <img
+                  src={fullFieldImg}
+                  alt="full-field-whiteboard-expanded"
+                  onError={() => setFullImgFailed(true)}
+                  style={{
+                    display: 'block',
+                    maxWidth: '100%',
+                    maxHeight: isLead ? 'calc(100vh - 108px)' : 'calc(100vh - 64px)',
+                    width: 'auto',
+                    height: 'auto',
+                    pointerEvents: 'none',
+                    userSelect: 'none'
+                  }}
+                />
+              ) : (
+                <div style={{ width: '100%', height: '100%', minHeight: '240px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+                  <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', backgroundColor: '#334155' }} />
+                  <div style={{ position: 'absolute', left: '12%', top: 0, bottom: 0, width: '2px', backgroundColor: '#EF444455' }} />
+                  <div style={{ position: 'absolute', right: '12%', top: 0, bottom: 0, width: '2px', backgroundColor: '#3B82F655' }} />
+                  <span style={{ fontSize: '12px', color: theme.muted, fontWeight: '700' }}>FULL FIELD WHITEBOARD</span>
+                </div>
+              )}
+              {renderSvgOverlay(expandedSvgRef, '1.1')}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div style={{ ...styles.card, marginBottom: 0 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -853,33 +1026,52 @@ const HuskyStrat = ({
         </div>
       )}
 
-      <div style={{ ...styles.card, marginBottom: 0 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+      <div
+        style={{
+          ...styles.card,
+          marginBottom: 0,
+          padding: '10px 8px',
+          width: 'calc(100vw - 24px)',
+          maxWidth: '900px',
+          marginLeft: '50%',
+          transform: 'translateX(-50%)'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', padding: '0 4px' }}>
           <span style={{ fontSize: '13px', fontWeight: '900', color: theme.text }}>WHITEBOARD</span>
-          {isLead && (
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <button
-                type="button"
-                disabled={(draftPlan.strokes || []).length === 0}
-                onClick={handleUndoStroke}
-                style={{ padding: '4px 10px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: '#0F172A', color: (draftPlan.strokes || []).length === 0 ? theme.border : 'white', fontSize: '11px', fontWeight: 'bold', cursor: (draftPlan.strokes || []).length === 0 ? 'not-allowed' : 'pointer' }}
-              >
-                Undo
-              </button>
-              <button
-                type="button"
-                disabled={(draftPlan.strokes || []).length === 0}
-                onClick={handleClearStrokes}
-                style={{ padding: '4px 10px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: '#0F172A', color: (draftPlan.strokes || []).length === 0 ? theme.border : theme.red, fontSize: '11px', fontWeight: 'bold', cursor: (draftPlan.strokes || []).length === 0 ? 'not-allowed' : 'pointer' }}
-              >
-                Clear
-              </button>
-            </div>
-          )}
+          <div style={{ display: 'flex', gap: '6px' }}>
+            {isLead && (
+              <>
+                <button
+                  type="button"
+                  disabled={(draftPlan.strokes || []).length === 0}
+                  onClick={handleUndoStroke}
+                  style={{ padding: '4px 10px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: '#0F172A', color: (draftPlan.strokes || []).length === 0 ? theme.border : 'white', fontSize: '11px', fontWeight: 'bold', cursor: (draftPlan.strokes || []).length === 0 ? 'not-allowed' : 'pointer' }}
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  disabled={(draftPlan.strokes || []).length === 0}
+                  onClick={handleClearStrokes}
+                  style={{ padding: '4px 10px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: '#0F172A', color: (draftPlan.strokes || []).length === 0 ? theme.border : theme.red, fontSize: '11px', fontWeight: 'bold', cursor: (draftPlan.strokes || []).length === 0 ? 'not-allowed' : 'pointer' }}
+                >
+                  Clear
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setBoardExpanded(true)}
+              style={{ padding: '4px 10px', borderRadius: '8px', border: `1px solid ${theme.green}`, backgroundColor: '#22C55E22', color: theme.green, fontSize: '11px', fontWeight: '800', cursor: 'pointer' }}
+            >
+              Expand ⤢
+            </button>
+          </div>
         </div>
 
         {isLead && (
-          <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', flexWrap: 'wrap', padding: '0 4px' }}>
             {PEN_COLORS.map(p => (
               <button
                 key={p.id}
@@ -911,7 +1103,7 @@ const HuskyStrat = ({
             overflow: 'hidden',
             border: `1px solid ${theme.border}`,
             backgroundColor: '#0F172A',
-            minHeight: fullImgFailed ? '200px' : 'auto'
+            minHeight: fullImgFailed ? '240px' : 'auto'
           }}
         >
           {!fullImgFailed ? (
@@ -922,44 +1114,14 @@ const HuskyStrat = ({
               style={{ width: '100%', display: 'block', pointerEvents: 'none', userSelect: 'none' }}
             />
           ) : (
-            <div style={{ height: '200px', width: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+            <div style={{ height: '240px', width: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
               <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', backgroundColor: '#334155' }} />
               <div style={{ position: 'absolute', left: '12%', top: 0, bottom: 0, width: '2px', backgroundColor: '#EF444455' }} />
               <div style={{ position: 'absolute', right: '12%', top: 0, bottom: 0, width: '2px', backgroundColor: '#3B82F655' }} />
               <span style={{ fontSize: '11px', color: theme.muted, fontWeight: '700' }}>FULL FIELD WHITEBOARD</span>
             </div>
           )}
-
-          <svg
-            ref={svgRef}
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={finishStroke}
-            onPointerCancel={finishStroke}
-            style={{
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              touchAction: isLead ? 'none' : 'auto',
-              pointerEvents: isLead ? 'auto' : 'none',
-              cursor: isLead ? 'crosshair' : 'default'
-            }}
-          >
-            {allStrokesToRender.map((stroke, idx) => (
-              <polyline
-                key={idx}
-                fill="none"
-                stroke={stroke.color}
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={(stroke.points || []).map(p => `${p.x},${p.y}`).join(' ')}
-              />
-            ))}
-          </svg>
+          {renderSvgOverlay(svgRef, '1.3')}
         </div>
       </div>
 
